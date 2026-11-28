@@ -1,0 +1,27 @@
+
+{
+  "name": "PRIMACY SPX ULTRA",
+  "description": "PRIMACY SPX ULTRA WhatsApp Bot",
+  "repository": "https://github.com/Karl-tech005/PRIMACY-SPX-ULTRA",
+  "keywords": [
+    "whatsapp",
+    "bot",
+    "baileys"
+  ],
+  "env": {
+    "SESSION_ID": {
+      "description": "Enter your WhatsApp session ID",
+      "required": true
+    },
+    "PREFIX": {
+      "description": "Bot command prefix",
+      "value": ".",
+      "required": false
+    }
+  },
+  "buildpacks": [
+    {
+      "url": "heroku/nodejs"
+    }
+  ]
+}
