@@ -1,12 +1,12 @@
-
 {
   "name": "primacy-spx-ultra",
   "version": "2.2.0",
-  "description": "PRIMACY SPX ULTRA with compatible Cyntron-X command additions",
+  "description": "PRIMACY SPX ULTRA WhatsApp Bot",
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
-    "start": "node -e \"if (!require('fs').existsSync('vendor') || !require('fs').readdirSync('vendor').length) require('child_process').execSync('tar -xzf vendor.tar.gz', {stdio:'inherit'})\" && node index.js"
+    "prestart": "node prepare-vendor.js",
+    "start": "node index.js"
   },
   "dependencies": {
     "@bochilteam/scraper": "^5.0.1",
