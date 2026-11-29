@@ -1,0 +1,15 @@
+node_modules
+.git
+.github
+.env
+.env.*
+.update-backup
+database
+session
+data
+test
+package-lock.json
+yarn.lock
+README.md
+app.json
+.obfuscate-cache.json
