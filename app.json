@@ -1,37 +1,61 @@
-
 {
   "name": "PRIMACY-SPX-ULTRA",
-  "description": "PRIMACY SPX ULTRA WhatsApp Bot",
+  "description": "PRIMACY SPX ULTRA - Multi-Session WhatsApp Bot",
   "logo": "https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg",
   "keywords": [
     "whatsapp",
-    "bot",
     "baileys",
-    "primacy-spx-ultra"
+    "multi-session",
+    "pairing",
+    "bot"
   ],
   "env": [
     {
       "name": "OWNER_NUMBER",
-      "description": "Bot owner's WhatsApp number with country code, digits only",
+      "description": "Bot developer or primary owner WhatsApp number. Country code included, digits only.",
       "value": "",
       "required": true
     },
     {
       "name": "OWNER_NAME",
-      "description": "Bot owner's display name",
+      "description": "Bot owner display name",
       "value": "PRIME",
       "required": false
     },
     {
       "name": "BOT_MODE",
-      "description": "PUBLIC or PRIVATE",
+      "description": "Bot operating mode: PUBLIC or PRIVATE",
       "value": "PUBLIC",
       "required": false
     },
     {
       "name": "PREFIX",
-      "description": "Bot command prefix",
+      "description": "Prefix used to trigger bot commands",
       "value": ".",
+      "required": false
+    },
+    {
+      "name": "SESSION_ID",
+      "description": "Optional WhatsApp session credentials string for restoring a session",
+      "value": "",
+      "required": false
+    },
+    {
+      "name": "SESSION_DIR",
+      "description": "Directory used to store WhatsApp session files",
+      "value": "./session",
+      "required": false
+    },
+    {
+      "name": "PORT",
+      "description": "Web server port. Hosting providers may assign this automatically.",
+      "value": "3000",
+      "required": false
+    },
+    {
+      "name": "WA_VERSION",
+      "description": "Optional WhatsApp Web version override. Leave blank to use the default.",
+      "value": "",
       "required": false
     }
   ]
