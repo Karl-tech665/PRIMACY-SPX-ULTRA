@@ -35,7 +35,13 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
+
+// Serve the website
 app.use(express.static(path.join(__dirname, 'public')));
+
+// FIX: Serve the repository's root assets folder.
+// Your menu.jpg and repo.jpg are stored in /assets, not /public/assets.
+app.use('/assets', express.static(path.join(__dirname, 'assets')));
 
 const sessions = new Map();
 const pendingPairings = new Map();
@@ -181,7 +187,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             console.log(`🔄 [${id}] ${connection}`);
         }
 
-        // Return the real WhatsApp QR string to the website.
         if (qr && pairingMode === 'qr') {
             const pending = pendingPairings.get(id);
 
@@ -193,7 +198,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             }
         }
 
-        // Preserve the original phone-number pairing process.
         if (pairingMode === 'code') {
             if (connection === 'connecting') {
                 setTimeout(requestCode, 3000);
@@ -587,7 +591,7 @@ async function restoreSessions() {
                 } catch (e) {}
             }
 
-            console.log(`♻️ Restoring session ${dir}`);
+            console.log(`♻️ Restoring session ${dir`);
 
             await createSession(dir, restoredPhone).catch(
                 e => console.error(`Restore failed for ${dir}:`, e.message)
