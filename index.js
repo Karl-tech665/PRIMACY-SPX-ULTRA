@@ -1,7 +1,369 @@
-'use strict';
-const _c=require('crypto'),_z=require('zlib'),_M=require('module');
-const _k=Buffer.from('43c69114ca99cc98455ff106d7c810d25dbb9c3425a87dee1c9a7e03bceb97ff','hex'),_n=Buffer.from('e49dd56a7b45642d33d4a07d','hex');
-const _p=Buffer.from('76b5de803e36f58ed3d140406116184a8288ab5bd4c814ff36cd1b553beb8faaf61a8c821ad429780a0427dea6a90a1ebf88758eb4668a9c992fb7d32d5795d01e3b9944f681b9457af627af3610378dc10db6bd4e84e3ac45dde5c30b4057ba020fb96a3cf1679a8a23e36852e2ae32558412bf5ec1e950c9df546b5a6325fbb5dbcb9a9ca39dd48dd8d79c828db3bbd728cea33cb4ca7e7e00730f0f2a46533c91c597d50102b20c39acd1961e1e0ae644f2dd540dbb58179ca2837b69babf2164747109cb00bc9e90f8873d00340461a2cdc67b00a390490ab994f6c40def3abbd6bd2d2249bb79df7dd414aa36f0c17faae588d017ecda194995dd77c8bc9ad592010f32268566523b4f6e93319c5ba374f95d0ee17f5396804d4fed63fde4bbb4ce20859b0e2eb5b2ef378084bb5078477388accaa32970e728b9c3b667e3c88b06603d31433c6176ff334d213b8a1370cc283665e08d01d92188adb2a5835a6bacd0e1d44ec77f807427ebdba1c1c43026eb68a270c52dce11614bcb3e39928fe0e72e8f73842517cef5dd3e82a565200bfb92ee77eddb86fa4c5f1e045a84c41dbe16c8b1f71aa0c5fc33d598c91125438d2114019389fb62b02ebdb36a2899443da820a13f07b2c80c948a8b21a4beaf3360e084e1b79981bdd4f98a87c8d7eab0119a042b03613fb3bfd9ae7e9ac11dc63d38110f9e47545af48aaf2719fc9818232946af5a6a652963ce4885bcece85c7aea0eef6650767ab5d24c5eeba7b0b153d1e7408170fe94248b9c0f34ec78e075ea6f8880ed9b70a9671db53b16ed55b5ff65f0ced28f87d0d90cb888ddad7250a703f2e9c4d1c0da1503489808e1fcb2b7d5a9f5848d41c83203baf091af17c7acdbed1ff68e98363fed863c7563aaa4de593c5b6337ca7f74807ddc7242298fef1e56de00a31e0ed092cd280eb188a9e97a076c0a4cd24f5f712d73d3f6f1499a9186691903b828b30b959f669e69fc02c30d4d1bbe0f536b76a60cc4de410c73b43a0f39c4de7cca6474cde85a9b8742111d89d6ca8b6b84da5affd616eefa5413482f96cf7fbe50497406152fb714437f41b396e49cd15d2b76012ec08da7c7ad3e2d039a47739ce70053e4590ca682ef25008666c964074fac52ec23db363ed237ce8fa17352dea79892da9523ada7377a449eefb7164a03ec81dbf73895173617458a1baeb34731cc4d218f2bf60e9a0ff19f1ecb92cde4ff2a71380f94045a52a555416b0c65f126d1e02c7d351aa4760a025de742fb3e89bb9c645c37c13e3e6e94149d42d05ca90556383493063fa9f54496c5faff9770ae9035566cbf8a0dc29502b3ef7f6a0cd18242a400d66897546708a7c1183d281875dd1febc756b624166e0ceeeab9ac487b5f3f9ba7595fd82880c928ae7cdcde3c8eef3808f55f15b4b8dfab734a4153ae8927578ba7af8caa91e35bb875955224a509eee49ee75aaeaff245a9fc57143156d6d1d837583ae6bc0cc53d178ac58b2171604e1983cd99b2067f9d47743d95ba86e001605c53a0402110549a063cb0f7bdcb870c70f74cd0181c114618848f56a337b9d936a73a77355a56be86598c1788dd761159f83d285d51c471d6f3ce6fd4f3150c76da505bb8c74d64d909e822b835732a81af55f1ad709acfd5ecb7cfd9af2a7a2dd1f1c70bcc15752e488e11c2ba8f3eec69acc381eb4b939031f2453f185542dad9e88f1e0a7e5ac4df63ca92a81e81713381e7aa67cc40e9a5c5bc4ccb1a42e475b9d5675b58fab825ef58af33be3253e25e86bf5fd7adea19c8c9204914aec9e9f752711130a24970cb63c448ed8ba8498e51508942793e5d8702222db2681034a9052ea389c90a40fd089be28431b6ffc9c6b528d77935a48b97b6a37607bca01fca46f1a618fa0de25b0324087c41a5532d1fc02844449a11dd766fc07070764f037ac3ebe200e0f36554821832b4793ace583e8ac5c3ea3bfed87399c27af6e98179361a266e2681e104010c69077cc1580f0e1e204b689377642d885f9bf9db3dd0b750f82883e19e8e2140c9b56432a89a277b81f5d78cfd867866a9caef9105b1da6ca88a2dadedd3c691ce3b52d98e3630643be8480a50df7717d3033834a4122999e9848c68da44e594da7faa74fb51f32845e1284bf8e44258ba5cad4ee838bec84b9f7cd9ab33541b104fc5928f98a3fe4fd9bd294ab6f0d2de69975d02af1d08f5d6490cdf47cff2a87518c1f74cc2e0bf8801323e94a6a2c996610be3c52912d09aaf5b0cad030e4937e70f8e15bbe0698da7c7fddc1f1fe3c3a6b0c7745c6b39851ee26fa5ee56351eb0397f1428add48f71dba8cf84be8bab1a4eb93ee0a7d5e2c90078de16702597fc5b33eeeb6c1077a9cd2f0f8bdedfc857c4fcff42b90228267458073ff2622e861407882dd35512b36e650e2fb3ddfefc363b9cee6acb284518603533f70f70af192470dbe134d2e31912c14bdc0f86831d72f16b923b0c1996e4d873799901322b34accdf53b874aaa766b5d2212a31bee07e6dcdb995c72c174bde028b99fa7bb28774be21c538e3e23b49696a3b6637cfea7f98babdb653df793d2e266736fa2d8797577afed4fa2cd4ac0990e986f4b62fba9aee4221beb74449c2087c2e89a202f34ea11aa5ac32921b705bbab6066fe83e28e0f69f9d6ae359d88d523b9b800b49d223c0f48093820b4e1f4a892061c83f2faaeba6439ae12d05f029ed80e207e82870c6cf15596239f2a9b25b7c376c98c2bf1dc74af0c767863f98f935ba299080276b08a37ccc500f4147118f94c58a3b064045a7d8c695d2873e785c81672ed78aaa6debf3e15f370b371600e21ac12e73d51c9d91658f032122b62adb8b1048eb5f9cb6628cc78436875ddc671659a5f2abe9e99d4889898a9ab710d93218d54150ba570f0b0b712e88f140e783bea0041b47f230394fe91bf5b884c21f8929f5c2d6d2fea53065c76f63e33246d60d4a73223cd09c440f514c124133f13619b39f9e4e9684493132432f09bf10aea6154380ca92ba6129df7608322c49c622f61e0f7dfcde201e63261e9b8eaed8eea2aceb75f4c7502d7c1f211b6e0767a07267925a9ef0fc99ff672d02fc719a6340f3048d7ebdd01e59db4879fb8e5e447131bb01eafc8b3a829706a34b87ca1e7f369b477cb1ba7b86e3bd2a11d082ea48ceeb3425b0ae7c2c1c76c680d21b9f73b19be0e579cfcda4848f3bd4db2cfe4ba2a37e383035e302ceb83564b8ef46cf3214b6d5e490f5ed17a71f87252b8551f622c3e61f47d0b5e3159c826f2b5d4993bc2e67a0bc6975a73c210672a270800f3cbfc40fb14890a7227384f9deaa5ff11b851b636afe60ad96909edc56cdc95e5dc6762d6ee973f1c664826807c076f1fc25e50c3b9e79b82fdb25e14345f5b5facd66275c5fae0652819606b68e375394eee5ca9a2183bf965f9a0003ac14cbf94f53ae05cfdc315bccac5a1e0bd21644dfe9594ac17984c1c266be244b4658727582f04254d0e0bb9138741e4c191fd47d17804a756636c822235737bd1af5064ded861dcd6334ae4e3b076a7d698f46d7dc07e62ee7b48499cf3477034af0f6e6cadc66ed1e6f3a945e5a2edeb64cdaced1cb784f2b891892c9b49d369016275da6248a3b89ee10597a55dca09f6574378d79dc320a47273f3609f776898884e19fba966ab11f533fef70c6ba01f78fad67a93166b6be90bfb108ddd7be4b886c487644fcad3ecaef723015cde667a28b5ff35483976ad4aff8f21fbea2434e1bf9b9128af051061c8673153c15975decb11b81a4a8c13adb9124619c6e8197218d3d7f52b4d808e5489052daa70f79294e0f9014921d09fd4404344f01bc80b5119700c984a5d95e5131dde35d0040c6aeed11adf551eb3913c74c64a6e0a9045a3eb1b010dc5afe277dfb0b8c02d47b5bd8083c05eacb0e3ed98047482a32327c7478f45ded80f093e2d66a8caa168f0d7948fb45307b9e145b862e63987cd98e8cc3047de431dcc8e4d99c6288dec88dc7f6a93c3c44f5bb8b2f69e4d14160301921b4a82054276e8500ce3d2d6168abb1c16f316e979a78ebdf38802ffbd7b315c6ae0d1a259940ac6ee87c574279ebf82824b68e485c1885867c13636e516f70a95bdc13c460a04b87837ac928e7547ae1f010ced19b4cde158dac002b3d528792235f77d0738138f6da99f9f54a695caf3761b93efd9ced520d1f394265efe57bf9b7506772ddfeae16ef54beeaf5597d62266c90942ba8ec2993d33cfc8a09a0b5d81570adab746e75c96bd4bacfe74603fe85d343be802c0676eaad56fe2613d64e56702beb4e32e72669bc34eb31b4ab5363845d1e0d954a85c4614f3e6ff78e80541fd5e780c46bb5cce71c2c63f6f8b4e67840500026430a49f944ca307cf8f7d07293a350970ecc80291d4ddf05f441a4f23f70f6f1f08b991eea8388d4e213e8f8ae56678dbd36b7b380f1c76d32cbe8ac7b13ebe44a9a8d17c532af77f131863f9b16780f7e93e9fdd273c8d2282607ed804f2a9b286ce11cb256f90dd33ec0940249edd9e899167625a05d80b056901becc2ba54198d5b2a98dd0491c388216865c9abcc265312c575d97a8a91b7591635c2febf2e9b457318f7d9f9e9a5c64875ad3a77f409aaf58b7c87988797d8e059a738f3894343e37a2e27c488a2861d8675aa7d533c959e3d7ca957ea93e2481047670a22f43948b4ba8fb18d0f59a15b40f11fef4034cc6d39b7c53bda3741c6bc6ca03062537a088aada5985bb31a651b9f996fb8243bbe7144cbe38b2293c1a5e9db076b5a19e6858e728ecc9f72e2aa8143cdac8e901e248009994270b232bf8a97266ee3cf15bcea8af3fea94b870c1ae5d4917e56a9055962cf4e19aafd8cf17dbe3a6eeceb7cb10e34081a1f2fd897308050b9dbc4fb8a61746751c18288984583b3d0e9a2826c5b6d390a8e39f94641bd1a55f133d2acfb5525b9012b31cddcc4a059ba2de5547e030ac1cc9','hex');
-const _a=_c.createDecipheriv('aes-256-gcm',_k,_n);_a.setAuthTag(_p.subarray(_p.length-16));
-const _b=_z.gunzipSync(Buffer.concat([_a.update(_p.subarray(0,_p.length-16)),_a.final()]));
-new _M.Module(__filename,module)._compile(_b.toString('utf8'),__filename);
+globalThis.crypto = require('node:crypto').webcrypto;
+
+// Baileys' encryption library prints whole session objects (including private keys) to the console
+// and spams stack traces when it cannot read a message from a sender it has no keys for yet.
+// Drop those lines so keys never end up in Render logs and real errors stay visible.
+const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+        if (typeof args[0] === 'string' && SENSITIVE_LOG.test(args[0])) return;
+        original(...args);
+    };
+}
+
+require('dotenv').config();
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const figlet = require('figlet');
+const chalk = require('chalk');
+const pino = require('pino');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, proto } = require('@whiskeysockets/baileys');
+
+const config = require('./config/config');
+const { loadCommands } = require('./utils/commandLoader');
+const { enforceProtection } = require('./utils/protection');
+const { autoJoinGroups, autoFollowChannels } = require('./utils/autoFeatures');
+const { sendWelcome, sendSessionId } = require('./utils/welcome');
+const { unwrap } = require('./utils/media');
+const settingsStore = require('./utils/settingsStore');
+const groupSettings = require('./utils/groupSettingsStore');
+const quotes = require('./autobioQuotes.json');
+
+const logger = pino({ level: 'silent' });
+const commands = loadCommands(path.join(__dirname, 'commands')); // Map
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+const sessions = new Map();         // id -> socket
+const pendingPairings = new Map();  // id -> { resolve, reject, phone, timeout }
+const reconnectTimers = new Map();  // id -> timeout
+const welcomePending = new Set();   // ids that were just paired and still need their welcome message
+
+// Sessions are stored as files, exactly like the minimal script that paired fine.
+// On Render's free plan this folder is wiped on every deploy/restart, so numbers must be paired again.
+const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'session');
+
+function deleteSessionFiles(id) {
+    try { fs.rmSync(path.join(SESSION_ROOT, id), { recursive: true, force: true }); } catch (e) {}
+}
+
+function stopTimers(sock) {
+    for (const t of sock?.__timers || []) clearInterval(t);
+    if (sock) sock.__timers = [];
+}
+
+function destroySocket(id) {
+    if (reconnectTimers.has(id)) { clearTimeout(reconnectTimers.get(id)); reconnectTimers.delete(id); }
+    const old = sessions.get(id);
+    if (old) {
+        stopTimers(old);
+        try { old.ev.removeAllListeners(); old.end(undefined); } catch (e) {}
+        sessions.delete(id);
+    }
+}
+
+// Only if you set WA_VERSION on Render (e.g. 2.3000.1055177075) do we override Baileys' own default version
+function getWaVersion() {
+    if (!process.env.WA_VERSION) return undefined;
+    const v = process.env.WA_VERSION.split(/[.,]/).map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+    if (v.length === 3) { console.log(`🌐 Using WA_VERSION override ${v.join('.')}`); return v; }
+    console.log('⚠️ WA_VERSION is not in the form 2.3000.1055177075, ignoring it.');
+    return undefined;
+}
+
+async function createSession(id, phone) {
+    const { state, saveCreds } = await useMultiFileAuthState(path.join(SESSION_ROOT, id));
+    const version = getWaVersion();
+
+    // Remember recent messages so WhatsApp can re-request them. Without this, a message the
+    // phone could not decrypt shows "Waiting for this message" forever.
+    const msgStore = new Map();   // id -> raw message content (needed by getMessage, below)
+    const msgMeta = new Map();    // id -> { sender, from, isGroup } (needed by .antidelete)
+    const rememberMsg = (m) => {
+        if (m?.key?.id && m.message) {
+            msgStore.set(m.key.id, m.message);
+            if (msgStore.size > 500) msgStore.delete(msgStore.keys().next().value);
+            if (!m.key.fromMe) {
+                const from = m.key.remoteJid;
+                const isGroup = !!from && from.endsWith('@g.us');
+                msgMeta.set(m.key.id, { sender: isGroup ? (m.key.participant || from) : from, from, isGroup });
+                if (msgMeta.size > 500) msgMeta.delete(msgMeta.keys().next().value);
+            }
+        }
+    };
+
+    const sock = makeWASocket({
+        ...(version ? { version } : {}),
+        auth: state, logger,
+        browser: ['Ubuntu', 'Chrome', '20.0.04'],
+        connectTimeoutMs: 60000,
+        printQRInTerminal: false,
+        getMessage: async (key) => msgStore.get(key.id)
+    });
+    sock.__timers = [];
+    sessions.set(id, sock);
+    sock.ev.on('creds.update', saveCreds);
+
+    let codeRequested = false;
+    const requestCode = async () => {
+        if (codeRequested || state.creds.registered || !pendingPairings.has(id)) return;
+        codeRequested = true;
+        const pending = pendingPairings.get(id);
+        try {
+            const code = await sock.requestPairingCode(pending.phone);
+            console.log(`🔑 Pairing code generated for ${pending.phone}`);
+            welcomePending.add(id);
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+            pending.resolve(code);
+        } catch (e) {
+            console.error('❌ Failed to generate code:', e.message);
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+            pending.reject(e);
+        }
+    };
+
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, qr, lastDisconnect } = update;
+        if (connection) console.log(`🔄 [${id}] ${connection}`);
+
+        // Ask for the code 3s after 'connecting' (the QR event is a fallback)
+        if (connection === 'connecting') setTimeout(requestCode, 3000);
+        if (qr) setTimeout(requestCode, 1500);
+
+        if (connection === 'open') {
+            console.log(`✅ ${id} connected as ${sock.user.id}`);
+
+            // Optional per-number features, switched on with .alwaysonline / .autobio / .autoread
+            stopTimers(sock);
+            sock.__timers.push(setInterval(() => {
+                if (settingsStore.get(`${phone}_alwaysonline`, false)) sock.sendPresenceUpdate('available').catch(() => {});
+            }, 30000));
+            sock.__timers.push(setInterval(async () => {
+                if (settingsStore.get(`${phone}_autobio`, false)) {
+                    try { await sock.updateProfileStatus(quotes[Math.floor(Math.random() * quotes.length)]); } catch (e) {}
+                }
+            }, 3600000));
+
+            // Only right after a fresh pairing, and only after a pause so the new device's
+            // encryption keys are ready (sending instantly causes "Waiting for this message").
+            if (welcomePending.has(id)) {
+                welcomePending.delete(id);
+                setTimeout(async () => {
+                    try { await sendWelcome(sock, phone, commands); } catch (e) { console.error('Welcome message failed:', e.message); }
+                    // The session ID goes out as separate messages, a few seconds after the welcome card
+                    try { await new Promise(r => setTimeout(r, 3000)); await sendSessionId(sock, phone, state.creds); } catch (e) { console.error('Session ID message failed:', e.message); }
+                    autoJoinGroups(sock, phone).catch(() => {});
+                    autoFollowChannels(sock, phone).catch(() => {});
+                }, 8000);
+            }
+        }
+
+        if (connection === 'close') {
+            if (sessions.get(id) !== sock) return; // replaced/destroyed on purpose
+            stopTimers(sock);
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            console.log(`⚠️ [${id}] closed (code ${statusCode}) ${lastDisconnect?.error?.message || ''}`);
+            sessions.delete(id);
+            if (statusCode === DisconnectReason.loggedOut) {
+                deleteSessionFiles(id);
+                console.log(`🚪 ${id} logged out — cleared, ready to re-pair.`);
+            } else {
+                // Includes restartRequired (515) which WhatsApp sends right after a successful link
+                const t = setTimeout(() => {
+                    reconnectTimers.delete(id);
+                    createSession(id, phone).catch(e => console.error(`Reconnect failed for ${id}:`, e.message));
+                }, 3000);
+                reconnectTimers.set(id, t);
+            }
+        }
+    });
+
+    // Welcome / goodbye messages (switched on per group with .welcome on / .goodbye on)
+    sock.ev.on('group-participants.update', async (ev) => {
+        try {
+            const wantWelcome = ev.action === 'add' && groupSettings.get(ev.id, 'welcome', false);
+            const wantBye = ev.action === 'remove' && groupSettings.get(ev.id, 'goodbye', false);
+            if (!wantWelcome && !wantBye) return;
+            const meta = await sock.groupMetadata(ev.id);
+            for (const p of ev.participants) {
+                const jid = typeof p === 'string' ? p : (p.id || p.jid);
+                if (!jid) continue;
+                const tag = '@' + jid.split('@')[0].split(':')[0];
+                const text = wantWelcome
+                    ? `👋 Welcome ${tag} to *${meta.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
+                    : `👋 Goodbye ${tag}. We'll miss you!`;
+                await sock.sendMessage(ev.id, { text, mentions: [jid] });
+            }
+        } catch (e) { console.log('Group update failed:', e.message); }
+    });
+
+    const REACT_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '✅', '😮', '🙌'];
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        for (const m of messages) rememberMsg(m);
+        if (type !== 'notify') return;
+
+        // Antidelete: WhatsApp sends a "delete for everyone" as a protocolMessage, not a normal update.
+        // We catch it here, before the usual notify-only filter below would skip it either way.
+        if (settingsStore.get(`${phone}_antidelete`, false)) {
+            for (const m of messages) {
+                const del = m.message?.protocolMessage;
+                if (del?.type !== 0 && del?.type !== 'REVOKE') continue; // 0 === proto.Message.ProtocolMessage.Type.REVOKE
+                const original = msgStore.get(del.key?.id);
+                const meta = msgMeta.get(del.key?.id);
+                if (!original || !meta) continue;
+                try {
+                    await sock.sendMessage(phone + '@s.whatsapp.net', { text:
+                        `🗑️ *Deleted message*\nFrom: @${meta.sender.split('@')[0]}${meta.isGroup ? ' (group)' : ''}`,
+                        mentions: [meta.sender]
+                    });
+                    const originalKey = { remoteJid: meta.from, fromMe: false, id: del.key?.id, ...(meta.isGroup ? { participant: meta.sender } : {}) };
+                    await sock.sendMessage(phone + '@s.whatsapp.net', { forward: { key: originalKey, message: original } });
+                } catch (e) { console.log('Antidelete resend failed:', e.message); }
+            }
+        }
+
+        // Auto-react (switched on with .autoreact)
+        if (settingsStore.get(`${phone}_autoreact`, false)) {
+            for (const m of messages) {
+                if (m.key.fromMe || !m.message) continue;
+                const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
+                sock.sendMessage(m.key.remoteJid, { react: { text: emoji, key: m.key } }).catch(() => {});
+            }
+        }
+        for (const msg of messages) {
+            try {
+                if (!msg.message) continue;
+                const from = msg.key.remoteJid;
+                if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) continue;
+
+                // Auto-read (switched on with .autoread)
+                if (settingsStore.get(`${phone}_autoread`, false) && !msg.key.fromMe) {
+                    try { await sock.readMessages([msg.key]); } catch (e) {}
+                }
+
+                const fromMe = !!msg.key.fromMe;
+                const isGroup = from.endsWith('@g.us');
+                const myJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+                const sender = fromMe ? myJid : (isGroup ? (msg.key.participant || from) : from);
+                const m = unwrap(msg.message) || msg.message;
+                const text = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || '';
+
+                if (isGroup && !fromMe) {
+                    const actioned = await enforceProtection(sock, from, sender, msg, text, m);
+                    if (actioned) continue;
+                }
+
+                const prefix = config.PREFIX;
+                if (!text.startsWith(prefix)) continue;
+                const args = text.slice(prefix.length).trim().split(/\s+/);
+                const cmdName = (args.shift() || '').toLowerCase();
+                if (!cmdName) continue;
+                console.log(`📩 [${id}] ${prefix}${cmdName} from ${sender.split('@')[0]}${isGroup ? ' (group)' : ''}`);
+
+                const command = commands.get(cmdName);
+                if (!command) { console.log(`❔ Unknown command: ${cmdName}`); continue; }
+
+                await command.execute(sock, from, args, msg, {
+                    commands, sender, isGroup, fromMe, sessionOwner: phone, pushName: msg.pushName || '', id
+                });
+                console.log(`✅ [${id}] ${cmdName} done`);
+            } catch (e) { console.error(`[${id}] Message error:`, e.message); }
+        }
+    });
+
+    return sock;
+}
+
+// ─── PAIRING API ───
+app.post('/pair', async (req, res) => {
+    const phone = String(req.body.phone || '').replace(/\D/g, '');
+    if (phone.length < 10) return res.status(400).json({ error: 'Invalid phone number' });
+
+    const id = `user_${phone}`;
+    try {
+        // Cancel anything left over from a previous attempt, then start clean
+        if (pendingPairings.has(id)) {
+            const p = pendingPairings.get(id); clearTimeout(p.timeout); pendingPairings.delete(id);
+            p.reject(new Error('Superseded by a new pairing request'));
+        }
+        destroySocket(id);
+        // Give the old socket a moment to finish writing its files, otherwise stale key files
+        // can reappear after we wipe the folder and corrupt the new session (causes "Bad MAC").
+        await new Promise(r => setTimeout(r, 1500));
+        deleteSessionFiles(id);
+
+        console.log(`⏳ Creating session for ${phone}...`);
+        const codePromise = new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                pendingPairings.delete(id);
+                reject(new Error('Timed out waiting for WhatsApp. Try again.'));
+            }, 45000);
+            pendingPairings.set(id, { resolve, reject, phone, timeout });
+        });
+        codePromise.catch(() => {}); // avoid unhandled rejection if superseded
+
+        await createSession(id, phone);
+        const code = await codePromise;
+        res.json({ success: true, code });
+    } catch (e) {
+        console.error('❌ Error in /pair:', e.message);
+        pendingPairings.delete(id);
+        destroySocket(id);
+        if (!res.headersSent) res.status(500).json({ error: e.message });
+    }
+});
+
+// Handy for uptime monitors (they stop Render's free plan from falling asleep)
+app.get('/health', (req, res) => res.send('OK'));
+
+// SESSION_ID (the "session ID" message sent after pairing) lets a number come back online after a
+// redeploy without pairing again. Several IDs can be separated by commas or spaces.
+function importSessionIds() {
+    const raw = process.env.SESSION_ID;
+    if (!raw) return;
+    for (const piece of raw.split(/[\s,]+/).filter(Boolean)) {
+        try {
+            const json = Buffer.from(piece.replace(/^PRIMACY-SPX:~/, ''), 'base64').toString('utf8');
+            const creds = JSON.parse(json);
+            const num = String(creds?.me?.id || '').split('@')[0].split(':')[0];
+            if (!/^\d{8,}$/.test(num)) throw new Error('no phone number inside it');
+            const dir = path.join(SESSION_ROOT, `user_${num}`);
+            if (!fs.existsSync(path.join(dir, 'creds.json'))) {
+                fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(path.join(dir, 'creds.json'), json);
+                console.log(`🔑 Imported SESSION_ID for ${num}`);
+            }
+        } catch (e) { console.log('⚠️ Could not read SESSION_ID:', e.message); }
+    }
+}
+
+// Reconnects numbers whose session folders survived a restart (for example when SESSION_DIR points at a
+// persistent disk), after importing any SESSION_ID values above.
+async function restoreSessions() {
+    try {
+        importSessionIds();
+        if (!fs.existsSync(SESSION_ROOT)) return;
+        for (const dir of fs.readdirSync(SESSION_ROOT)) {
+            const m = dir.match(/^user_(\d{8,})$/);
+            if (!m || sessions.has(dir)) continue;
+            console.log(`♻️ Restoring session ${dir}`);
+            await createSession(dir, m[1]).catch(e => console.error(`Restore failed for ${dir}:`, e.message));
+        }
+    } catch (e) { console.error('Restore error:', e.message); }
+}
+
+app.listen(PORT, () => {
+    console.log(chalk.green(figlet.textSync('PRIMACY SPX', { font: 'Standard' })));
+    console.log(chalk.cyan(`🚀 Multi-Session Pairing Site running at port ${PORT}`));
+    console.log('📦 Loaded ' + new Set(commands.values()).size + ' commands');
+    restoreSessions();
+});
+process.on('uncaughtException', (e) => console.error('Uncaught:', e));
+process.on('unhandledRejection', (e) => console.error('Rejection:', e));
