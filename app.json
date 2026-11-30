@@ -1,27 +1,38 @@
 
 {
-  "name": "PRIMACY SPX ULTRA",
+  "name": "PRIMACY-SPX-ULTRA",
   "description": "PRIMACY SPX ULTRA WhatsApp Bot",
-  "repository": "https://github.com/Karl-tech005/PRIMACY-SPX-ULTRA",
+  "logo": "https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg",
   "keywords": [
     "whatsapp",
     "bot",
-    "baileys"
+    "baileys",
+    "primacy-spx-ultra"
   ],
-  "env": {
-    "SESSION_ID": {
-      "description": "Enter your WhatsApp session ID",
+  "env": [
+    {
+      "name": "OWNER_NUMBER",
+      "description": "Bot owner's WhatsApp number with country code, digits only",
+      "value": "",
       "required": true
     },
-    "PREFIX": {
+    {
+      "name": "OWNER_NAME",
+      "description": "Bot owner's display name",
+      "value": "PRIME",
+      "required": false
+    },
+    {
+      "name": "BOT_MODE",
+      "description": "PUBLIC or PRIVATE",
+      "value": "PUBLIC",
+      "required": false
+    },
+    {
+      "name": "PREFIX",
       "description": "Bot command prefix",
       "value": ".",
       "required": false
-    }
-  },
-  "buildpacks": [
-    {
-      "url": "heroku/nodejs"
     }
   ]
 }
