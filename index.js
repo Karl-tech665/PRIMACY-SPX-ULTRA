@@ -39,8 +39,7 @@ app.use(express.json());
 // Serve the website
 app.use(express.static(path.join(__dirname, 'public')));
 
-// FIX: Serve the repository's root assets folder.
-// Your menu.jpg and repo.jpg are stored in /assets, not /public/assets.
+// Serve repository assets
 app.use('/assets', express.static(path.join(__dirname, 'assets')));
 
 const sessions = new Map();
@@ -591,7 +590,7 @@ async function restoreSessions() {
                 } catch (e) {}
             }
 
-            console.log(`♻️ Restoring session ${dir`);
+            console.log(`♻️ Restoring session ${dir}`);
 
             await createSession(dir, restoredPhone).catch(
                 e => console.error(`Restore failed for ${dir}:`, e.message)
