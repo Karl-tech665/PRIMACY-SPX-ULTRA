@@ -1,7 +1,8 @@
+
 {
   "name": "primacy-spx-ultra",
   "version": "2.1.0",
-  "description": "PRIMACY_SPX ULTRA – Multi-Session WhatsApp Bot",
+  "description": "PRIMACY SPX ULTRA - Multi-Session WhatsApp Bot",
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
@@ -20,7 +21,18 @@
     "pino": "^9.1.0",
     "sharp": "^0.33.5",
     "wa-sticker-formatter": "^4.4.4",
-    "yt-search": "^2.12.0"
+    "yt-search": "^2.12.0",
+    "moment": "^2.30.1",
+    "moment-timezone": "^0.5.48",
+    "node-cache": "^5.1.2",
+    "node-fetch": "^2.7.0",
+    "qrcode": "^1.5.3",
+    "qrcode-terminal": "^0.12.0",
+    "cheerio": "^1.0.0",
+    "file-type": "^16.5.4",
+    "form-data": "^4.0.5",
+    "pdfkit": "^0.18.0",
+    "xlsx": "^0.18.5"
   },
   "engines": {
     "node": ">=18.0.0"
