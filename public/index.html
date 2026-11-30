@@ -1,380 +1,878 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PRIMACY_SPX – Pair</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background: #0b0a0f;
-            padding: 20px;
-            overflow-x: hidden;
-        }
-        body::before {
-            content: '';
-            position: fixed;
-            top: -50%;
-            left: -50%;
-            width: 200%;
-            height: 200%;
-            background: radial-gradient(circle at 30% 40%, rgba(120, 0, 255, 0.15), transparent 60%),
-                        radial-gradient(circle at 70% 60%, rgba(255, 0, 200, 0.1), transparent 60%);
-            animation: bgPulse 8s ease-in-out infinite alternate;
-            z-index: -1;
-        }
-        @keyframes bgPulse {
-            0% { transform: scale(1) rotate(0deg); }
-            100% { transform: scale(1.1) rotate(3deg); }
-        }
-        .pair-card {
-            max-width: 480px;
-            width: 100%;
-            background: rgba(20, 18, 26, 0.85);
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
-            border-radius: 40px;
-            padding: 40px 30px 45px;
-            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8), 0 0 60px rgba(168, 85, 247, 0.2);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            text-align: center;
-            position: relative;
-            overflow: hidden;
-            transition: transform 0.3s ease, box-shadow 0.3s ease;
-        }
-        .pair-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 40px 100px rgba(0, 0, 0, 0.9), 0 0 80px rgba(168, 85, 247, 0.3);
-        }
-        .logo-wrapper { position: relative; margin-bottom: 20px; }
-        .logo-wrapper::after {
-            content: '';
-            position: absolute;
-            bottom: -10px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 80%;
-            height: 2px;
-            background: linear-gradient(90deg, transparent, #a855f7, #7c3aed, transparent);
-            border-radius: 100%;
-            filter: blur(2px);
-        }
-        .logo-img {
-            width: 100%;
-            max-height: 180px;
-            object-fit: cover;
-            border-radius: 24px;
-            border: 2px solid rgba(168, 85, 247, 0.2);
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-            transition: transform 0.3s ease;
-        }
-        .logo-img:hover { transform: scale(1.02); }
-        .bot-name {
-            font-size: 32px;
-            font-weight: 800;
-            letter-spacing: 1px;
-            background: linear-gradient(135deg, #c084fc, #a855f7, #6b21a8);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            margin-bottom: 4px;
-            text-shadow: 0 0 30px rgba(168, 85, 247, 0.3);
-        }
-        .sub-title {
-            color: #9ca3af;
-            font-size: 14px;
-            font-weight: 400;
-            letter-spacing: 3px;
-            text-transform: uppercase;
-            margin-bottom: 28px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-            padding-bottom: 16px;
-        }
-        .status-dot {
-            display: inline-block;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: #22c55e;
-            margin-right: 8px;
-            box-shadow: 0 0 15px rgba(34, 197, 94, 0.6);
-            animation: pulse 2s infinite;
-        }
-        @keyframes pulse {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.5; transform: scale(0.8); }
-        }
-        .status-text { color: #9ca3af; font-size: 13px; letter-spacing: 1px; }
-        .input-group {
-            display: flex;
-            flex-direction: column;
-            gap: 14px;
-            margin-top: 24px;
-            margin-bottom: 24px;
-        }
-        .input-group label {
-            color: #d1d5db;
-            font-size: 14px;
-            font-weight: 500;
-            text-align: left;
-            letter-spacing: 0.3px;
-        }
-        .input-group .phone-wrap {
-            display: flex;
-            align-items: center;
-            background: rgba(31, 27, 46, 0.8);
-            border-radius: 18px;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            transition: border-color 0.3s ease, box-shadow 0.3s ease;
-            overflow: hidden;
-        }
-        .input-group .phone-wrap:focus-within {
-            border-color: #a855f7;
-            box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.15);
-        }
-        .input-group .phone-wrap i {
-            color: #6b7280;
-            padding: 0 16px;
-            font-size: 18px;
-        }
-        .input-group .phone-wrap input {
-            width: 100%;
-            padding: 18px 16px 18px 0;
-            background: transparent;
-            border: none;
-            outline: none;
-            color: #f3f4f6;
-            font-size: 18px;
-            font-weight: 500;
-            letter-spacing: 0.5px;
-        }
-        .input-group .phone-wrap input::placeholder {
-            color: #4b5563;
-            font-weight: 400;
-            font-size: 15px;
-        }
-        .pair-btn {
-            width: 100%;
-            padding: 18px 20px;
-            background: linear-gradient(135deg, #a855f7, #7c3aed);
-            border: none;
-            border-radius: 18px;
-            color: #fff;
-            font-size: 18px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: transform 0.2s ease, box-shadow 0.3s ease;
-            box-shadow: 0 4px 30px rgba(168, 85, 247, 0.3);
-            letter-spacing: 0.5px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            position: relative;
-            overflow: hidden;
-        }
-        .pair-btn::after {
-            content: '';
-            position: absolute;
-            top: -50%;
-            left: -50%;
-            width: 200%;
-            height: 200%;
-            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 60%);
-            opacity: 0;
-            transition: opacity 0.3s ease;
-        }
-        .pair-btn:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 8px 40px rgba(168, 85, 247, 0.5);
-        }
-        .pair-btn:hover::after { opacity: 1; }
-        .pair-btn:active { transform: scale(0.97); }
-        .pair-btn:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-            transform: none;
-        }
-        .pair-btn i { font-size: 20px; }
-        .result-box {
-            margin-top: 28px;
-            padding: 24px 20px;
-            background: rgba(26, 22, 37, 0.9);
-            border-radius: 20px;
-            border: 1px solid rgba(168, 85, 247, 0.15);
-            display: none;
-            animation: fadeSlideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        .result-box.show { display: block; }
-        @keyframes fadeSlideUp {
-            0% { opacity: 0; transform: translateY(30px) scale(0.95); }
-            100% { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .result-box .code-label {
-            color: #9ca3af;
-            font-size: 12px;
-            text-transform: uppercase;
-            letter-spacing: 2px;
-            margin-bottom: 8px;
-        }
-        .result-box .pairing-code {
-            font-size: 40px;
-            font-weight: 800;
-            letter-spacing: 8px;
-            color: #c084fc;
-            font-family: 'Courier New', monospace;
-            background: rgba(15, 13, 23, 0.8);
-            padding: 14px 20px;
-            border-radius: 16px;
-            display: inline-block;
-            border: 1px solid rgba(168, 85, 247, 0.2);
-            margin-top: 4px;
-            box-shadow: 0 0 30px rgba(168, 85, 247, 0.1);
-        }
-        .result-box .instructions {
-            color: #9ca3af;
-            font-size: 14px;
-            margin-top: 16px;
-            line-height: 1.7;
-        }
-        .result-box .instructions strong { color: #e5e7eb; }
-        .error-msg {
-            color: #f87171;
-            font-size: 14px;
-            margin-top: 12px;
-            display: none;
-            padding: 12px;
-            background: rgba(248, 113, 113, 0.1);
-            border-radius: 12px;
-            border: 1px solid rgba(248, 113, 113, 0.2);
-        }
-        .error-msg.show { display: block; }
-        .footer {
-            margin-top: 30px;
-            color: #4b5563;
-            font-size: 12px;
-            letter-spacing: 0.5px;
-            border-top: 1px solid rgba(255, 255, 255, 0.04);
-            padding-top: 18px;
-        }
-        .footer a { color: #8b5cf6; text-decoration: none; font-weight: 600; }
-        .footer a:hover { text-decoration: underline; }
-        @media (max-width: 480px) {
-            .pair-card { padding: 28px 18px 30px; border-radius: 28px; }
-            .bot-name { font-size: 24px; }
-            .result-box .pairing-code { font-size: 30px; letter-spacing: 4px; padding: 10px 14px; }
-            .input-group .phone-wrap input { font-size: 16px; padding: 14px 12px 14px 0; }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#050812">
+<meta name="description" content="PRIMACY SPX ULTRA - Secure WhatsApp pairing portal.">
+<title>PRIMACY SPX ULTRA | Pairing Portal</title>
+
+<link rel="icon" href="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+:root {
+    --bg: #050812;
+    --panel: rgba(12, 19, 34, .88);
+    --blue: #008cff;
+    --cyan: #00e5ff;
+    --white: #f4f9ff;
+    --muted: #8494ab;
+    --border: rgba(0, 183, 255, .16);
+    --glow: rgba(0, 145, 255, .18);
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    background: var(--bg);
+    color: var(--white);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse at 15% 5%, rgba(0,120,255,.13), transparent 40%),
+        radial-gradient(ellipse at 90% 55%, rgba(0,220,255,.07), transparent 40%),
+        radial-gradient(ellipse at 50% 100%, rgba(0,70,180,.12), transparent 45%);
+    z-index: -2;
+}
+
+.grid-bg {
+    position: fixed;
+    inset: 0;
+    background-image:
+        linear-gradient(rgba(0,160,255,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,160,255,.035) 1px, transparent 1px);
+    background-size: 42px 42px;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.container {
+    width: min(100% - 36px, 1080px);
+    margin: auto;
+}
+
+/* HEADER */
+
+header {
+    height: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+}
+
+.logo {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 13px;
+    border: 1px solid rgba(0,190,255,.45);
+    box-shadow: 0 0 22px rgba(0,145,255,.18);
+}
+
+.brand-name {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 800;
+    font-size: 15px;
+    letter-spacing: 1.5px;
+}
+
+.brand-sub {
+    color: var(--muted);
+    font-size: 9px;
+    letter-spacing: 3px;
+    margin-top: 5px;
+}
+
+.header-status {
+    font-size: 10px;
+    color: #67f5ba;
+    border: 1px solid rgba(65,255,173,.18);
+    background: rgba(65,255,173,.045);
+    padding: 9px 13px;
+    border-radius: 30px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #39e9a1;
+    box-shadow: 0 0 10px #39e9a1;
+    animation: pulse 2s infinite;
+}
+
+/* HERO */
+
+.hero {
+    padding: 68px 12px 35px;
+    text-align: center;
+}
+
+.eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--cyan);
+    letter-spacing: 3px;
+    font-size: 10px;
+    margin-bottom: 20px;
+}
+
+.hero h1 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(32px, 6vw, 61px);
+    font-weight: 800;
+    letter-spacing: -2px;
+    line-height: 1.12;
+}
+
+.hero h1 span {
+    background: linear-gradient(90deg, #008dff, #00f0ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.hero p {
+    color: var(--muted);
+    max-width: 550px;
+    margin: 17px auto 0;
+    font-size: 13px;
+    line-height: 1.8;
+}
+
+/* MAIN PAIR CARD */
+
+.pair-card {
+    width: min(100%, 520px);
+    margin: 15px auto 0;
+    padding: 30px;
+    border-radius: 22px;
+    border: 1px solid rgba(0,173,255,.2);
+    background: linear-gradient(145deg, rgba(13,24,41,.96), rgba(6,12,23,.98));
+    box-shadow: 0 25px 80px rgba(0,0,0,.32), 0 0 40px rgba(0,125,255,.04);
+    position: relative;
+    overflow: hidden;
+}
+
+.pair-card::before {
+    content: "";
+    position: absolute;
+    width: 180px;
+    height: 180px;
+    border-radius: 50%;
+    background: rgba(0,145,255,.07);
+    filter: blur(60px);
+    top: -90px;
+    right: -50px;
+    pointer-events: none;
+}
+
+.card-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 27px;
+}
+
+.card-icon {
+    width: 47px;
+    height: 47px;
+    border-radius: 14px;
+    background: rgba(0,145,255,.09);
+    border: 1px solid rgba(0,185,255,.16);
+    display: grid;
+    place-items: center;
+    font-size: 21px;
+}
+
+.card-heading h2 {
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.card-heading p {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 5px;
+}
+
+.field-label {
+    display: block;
+    font-size: 10px;
+    color: #b6cce2;
+    letter-spacing: 1.4px;
+    margin-bottom: 10px;
+}
+
+.phone-input {
+    display: flex;
+    border: 1px solid #1a3049;
+    background: #050b15;
+    border-radius: 12px;
+    overflow: hidden;
+    transition: .25s;
+}
+
+.phone-input:focus-within {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(0,140,255,.07);
+}
+
+.phone-prefix {
+    padding: 0 15px;
+    display: grid;
+    place-items: center;
+    color: var(--cyan);
+    border-right: 1px solid #183047;
+    font-size: 14px;
+}
+
+.phone-input input {
+    width: 100%;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: white;
+    padding: 16px 13px;
+    font-family: inherit;
+    font-size: 15px;
+}
+
+.phone-input input::placeholder {
+    color: #43546a;
+}
+
+.pair-button {
+    width: 100%;
+    margin-top: 16px;
+    border: 0;
+    border-radius: 11px;
+    padding: 16px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+    color: #00111d;
+    background: linear-gradient(100deg, #0085ff, #00d9ff);
+    cursor: pointer;
+    transition: .25s;
+    box-shadow: 0 5px 25px rgba(0,125,255,.12);
+}
+
+.pair-button:hover {
+    filter: brightness(1.12);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 28px rgba(0,145,255,.2);
+}
+
+.pair-button:disabled {
+    opacity: .55;
+    cursor: wait;
+    transform: none;
+}
+
+.result {
+    display: none;
+    margin-top: 22px;
+    border: 1px solid rgba(0,210,255,.18);
+    background: rgba(2,9,18,.8);
+    padding: 20px;
+    border-radius: 14px;
+    text-align: center;
+}
+
+.result.show {
+    display: block;
+    animation: fadeUp .4s ease;
+}
+
+.result-label {
+    font-size: 9px;
+    letter-spacing: 2.5px;
+    color: var(--muted);
+}
+
+.pair-code {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: clamp(25px, 6vw, 34px);
+    font-weight: 800;
+    letter-spacing: 5px;
+    color: var(--cyan);
+    margin: 17px 0;
+    text-shadow: 0 0 18px rgba(0,220,255,.12);
+    overflow-wrap: anywhere;
+}
+
+.copy-button {
+    width: 100%;
+    border-radius: 9px;
+    border: 1px solid rgba(0,190,255,.16);
+    background: #0c1d30;
+    color: #bfeaff;
+    padding: 13px;
+    cursor: pointer;
+    font-size: 10px;
+    letter-spacing: 1px;
+    font-weight: 700;
+}
+
+.copy-button:hover {
+    background: #112944;
+}
+
+.result-message {
+    font-size: 11px;
+    line-height: 1.8;
+    color: var(--muted);
+    margin-top: 13px;
+}
+
+.result-message.error {
+    color: #ff8b8b;
+}
+
+.result-message.success {
+    color: #69eeb6;
+}
+
+/* CONNECTION GUIDE */
+
+.guide {
+    margin: 42px 0 50px;
+}
+
+.section-title {
+    text-align: center;
+    margin-bottom: 22px;
+}
+
+.section-title small {
+    color: var(--cyan);
+    letter-spacing: 3px;
+    font-size: 9px;
+}
+
+.section-title h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 22px;
+    margin-top: 10px;
+}
+
+.guide-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+}
+
+.guide-card {
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    padding: 20px;
+    background: rgba(10,18,31,.75);
+    transition: .25s;
+}
+
+.guide-card:hover {
+    border-color: rgba(0,180,255,.4);
+    transform: translateY(-3px);
+}
+
+.guide-number {
+    color: var(--cyan);
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.guide-card h3 {
+    font-size: 13px;
+    margin: 12px 0 8px;
+}
+
+.guide-card p {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.8;
+}
+
+/* APP SHOWCASE */
+
+.apps {
+    margin: 55px 0;
+}
+
+.apps-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+}
+
+.app-card {
+    position: relative;
+    display: block;
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: 17px;
+    background: linear-gradient(145deg, #0d1929, #070d17);
+    text-decoration: none;
+    color: var(--white);
+    transition: .3s;
+    overflow: hidden;
+}
+
+.app-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(0,190,255,.4);
+    box-shadow: 0 10px 35px rgba(0,120,255,.07);
+}
+
+.app-card::after {
+    content: "";
+    position: absolute;
+    width: 100px;
+    height: 100px;
+    background: rgba(0,150,255,.07);
+    filter: blur(45px);
+    right: -20px;
+    bottom: -35px;
+}
+
+.app-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    background: rgba(0,150,255,.09);
+    border: 1px solid rgba(0,190,255,.13);
+    font-size: 23px;
+}
+
+.app-card h3 {
+    font-size: 14px;
+    margin-top: 17px;
+}
+
+.app-card p {
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.8;
+    margin-top: 8px;
+}
+
+.app-link {
+    color: var(--cyan);
+    font-size: 10px;
+    letter-spacing: 1px;
+    font-weight: 700;
+    display: inline-block;
+    margin-top: 17px;
+}
+
+/* FOOTER */
+
+footer {
+    border-top: 1px solid var(--border);
+    padding: 28px 0;
+    text-align: center;
+}
+
+.footer-brand {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.footer-brand img {
+    width: 27px;
+    height: 27px;
+    border-radius: 7px;
+    object-fit: cover;
+}
+
+.footer-brand span {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.footer-text {
+    color: #63758b;
+    font-size: 10px;
+    line-height: 1.8;
+}
+
+.footer-text a {
+    color: var(--cyan);
+    text-decoration: none;
+}
+
+/* ANIMATIONS */
+
+@keyframes pulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
+@keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* MOBILE */
+
+@media (max-width: 650px) {
+    header {
+        height: 72px;
+    }
+
+    .logo {
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+    }
+
+    .brand-name {
+        font-size: 12px;
+        letter-spacing: .8px;
+    }
+
+    .brand-sub {
+        font-size: 8px;
+    }
+
+    .header-status {
+        font-size: 9px;
+        padding: 7px 10px;
+    }
+
+    .hero {
+        padding-top: 48px;
+    }
+
+    .hero h1 {
+        letter-spacing: -1px;
+    }
+
+    .pair-card {
+        padding: 22px;
+        border-radius: 18px;
+    }
+
+    .guide-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .guide-card {
+        display: flex;
+        gap: 15px;
+    }
+
+    .guide-number {
+        padding-top: 2px;
+    }
+
+    .apps-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+</style>
 </head>
+
 <body>
-    <div class="pair-card">
-        <div class="logo-wrapper">
-            <img class="logo-img" src="https://i.imgur.com/C3irQ1X.jpeg" alt="PRIMACY_SPX">
-        </div>
-        <div class="bot-name">PRIMACY_SPX</div>
-        <div class="sub-title">
-            <span class="status-dot"></span>
-            <span class="status-text">Live & Active</span>
-        </div>
-        <form id="pairForm" class="input-group">
-            <label for="phoneInput">
-                <i class="fas fa-phone-alt" style="color: #a855f7; margin-right: 8px;"></i>
-                Enter WhatsApp Number
-            </label>
-            <div class="phone-wrap">
-                <i class="fas fa-globe"></i>
-                <input type="tel" id="phoneInput" placeholder="254700000000" required autocomplete="tel" inputmode="numeric">
-            </div>
-            <button type="submit" class="pair-btn" id="pairBtn">
-                <i class="fas fa-link"></i> Get Pairing Code
-            </button>
-            <div id="errorMsg" class="error-msg"></div>
-        </form>
-        <div id="resultBox" class="result-box">
-            <div class="code-label">✦ Your Pairing Code ✦</div>
-            <div id="pairingCodeDisplay" class="pairing-code">————</div>
-            <div class="instructions">
-                <strong>📱 How to use:</strong><br>
-                1. Open WhatsApp → Settings → Linked Devices → Link a Device<br>
-                2. Tap <strong>"Link with phone number"</strong><br>
-                3. Enter the code above
-            </div>
-        </div>
-        <div class="footer">
-            Powered by <a href="#">PRIMACY_SPX</a> &bull; Secure &bull; Fast
+
+<div class="grid-bg"></div>
+
+<div class="container">
+
+<header>
+    <div class="brand">
+        <img
+            class="logo"
+            src="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg"
+            alt="PRIMACY SPX ULTRA Logo"
+        >
+        <div>
+            <div class="brand-name">PRIMACY SPX ULTRA</div>
+            <div class="brand-sub">OFFICIAL PAIRING PORTAL</div>
         </div>
     </div>
-    <script>
-        (function() {
-            const form = document.getElementById('pairForm');
-            const phoneInput = document.getElementById('phoneInput');
-            const resultBox = document.getElementById('resultBox');
-            const codeDisplay = document.getElementById('pairingCodeDisplay');
-            const errorMsg = document.getElementById('errorMsg');
-            const pairBtn = document.getElementById('pairBtn');
 
-            phoneInput.addEventListener('input', function() {
-                this.value = this.value.replace(/\D/g, '');
-            });
+    <div class="header-status">
+        <span class="live-dot"></span>
+        ONLINE
+    </div>
+</header>
 
-            form.addEventListener('submit', async function(e) {
-                e.preventDefault();
-                resultBox.classList.remove('show');
-                errorMsg.classList.remove('show');
-                errorMsg.textContent = '';
-                const raw = phoneInput.value.trim();
-                if (!raw) {
-                    showError('⚠️ Please enter your WhatsApp number.');
-                    phoneInput.focus();
-                    return;
-                }
-                const phone = raw.replace(/\D/g, '');
-                if (phone.length < 10) {
-                    showError('⚠️ Enter a valid number with country code (e.g., 254700000000).');
-                    phoneInput.focus();
-                    return;
-                }
-                pairBtn.disabled = true;
-                pairBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating...';
-                try {
-                    const response = await fetch('/pair', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ phone })
-                    });
-                    const data = await response.json();
-                    if (response.ok && data.success) {
-                        codeDisplay.textContent = data.code;
-                        resultBox.classList.add('show');
-                    } else {
-                        showError('❌ ' + (data.error || 'Could not generate code. Try again.'));
-                    }
-                } catch (err) {
-                    console.error(err);
-                    showError('❌ Could not connect to the bot. Make sure it\'s running.');
-                }
-                pairBtn.disabled = false;
-                pairBtn.innerHTML = '<i class="fas fa-link"></i> Get Pairing Code';
-            });
+<section class="hero">
+    <div class="eyebrow">✦ &nbsp; WHATSAPP MULTI-DEVICE</div>
 
-            function showError(msg) {
-                errorMsg.textContent = msg;
-                errorMsg.classList.add('show');
-            }
+    <h1>
+        Connect Your<br>
+        <span>WhatsApp</span>
+    </h1>
 
-            phoneInput.addEventListener('keydown', function(e) {
-                if (e.key === 'Enter') {
-                    form.dispatchEvent(new Event('submit'));
-                }
-            });
-        })();
-    </script>
+    <p>
+        Seamlessly connect your WhatsApp account to PRIMACY SPX ULTRA.
+        Generate your pairing code and get your bot up and running.
+    </p>
+</section>
+
+<section class="pair-card">
+
+    <div class="card-heading">
+        <div class="card-icon">⌁</div>
+        <div>
+            <h2>Device Pairing</h2>
+            <p>Connect your WhatsApp account securely</p>
+        </div>
+    </div>
+
+    <form id="pairForm">
+        <label class="field-label" for="phone">
+            PHONE NUMBER WITH COUNTRY CODE
+        </label>
+
+        <div class="phone-input">
+            <div class="phone-prefix">＋</div>
+            <input
+                id="phone"
+                type="tel"
+                inputmode="numeric"
+                autocomplete="tel"
+                placeholder="254712345678"
+                required
+            >
+        </div>
+
+        <button class="pair-button" id="submit" type="submit">
+            GENERATE PAIRING CODE &nbsp; ↗
+        </button>
+    </form>
+
+    <div class="result" id="result">
+        <div class="result-label">YOUR PAIRING CODE</div>
+
+        <div class="pair-code" id="code">--------</div>
+
+        <button class="copy-button" id="copy" type="button">
+            COPY PAIRING CODE
+        </button>
+
+        <p class="result-message" id="message">
+            Open WhatsApp → Linked Devices → Link a device → Link with phone number.
+        </p>
+    </div>
+
+</section>
+
+<section class="guide">
+    <div class="section-title">
+        <small>QUICK START</small>
+        <h2>Connect in 3 Steps</h2>
+    </div>
+
+    <div class="guide-grid">
+        <div class="guide-card">
+            <div class="guide-number">01</div>
+            <div>
+                <h3>Enter Your Number</h3>
+                <p>Enter your WhatsApp phone number with the country code. Numbers only.</p>
+            </div>
+        </div>
+
+        <div class="guide-card">
+            <div class="guide-number">02</div>
+            <div>
+                <h3>Generate Your Code</h3>
+                <p>Press generate and wait while PRIMACY connects to WhatsApp.</p>
+            </div>
+        </div>
+
+        <div class="guide-card">
+            <div class="guide-number">03</div>
+            <div>
+                <h3>Link Your Device</h3>
+                <p>On WhatsApp, open Linked Devices and select Link with phone number to enter the code.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="apps">
+    <div class="section-title">
+        <small>THE PRIMACY ECOSYSTEM</small>
+        <h2>Explore Our Platforms</h2>
+    </div>
+
+    <div class="apps-grid">
+
+        <a
+            class="app-card"
+            href="https://supreme-prime-proxys.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            <div class="app-icon">🌐</div>
+            <h3>PRIME PROXY</h3>
+            <p>Discover our proxy platform and network services.</p>
+            <span class="app-link">EXPLORE PLATFORM &nbsp; ↗</span>
+        </a>
+
+        <a
+            class="app-card"
+            href="https://github.com/Karl-tech005/PRIMACY-SPX-ULTRA"
+            target="_blank"
+            rel="noopener noreferrer"
+        >
+            <div class="app-icon">⌘</div>
+            <h3>PRIMACY SPX ULTRA</h3>
+            <p>Visit our official repository for project information and updates.</p>
+            <span class="app-link">VIEW REPOSITORY &nbsp; ↗</span>
+        </a>
+
+    </div>
+</section>
+
+<footer>
+    <div class="footer-brand">
+        <img
+            src="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg"
+            alt="PRIMACY Logo"
+        >
+        <span>PRIMACY SPX ULTRA</span>
+    </div>
+
+    <div class="footer-text">
+        Built for performance. Designed for simplicity.<br>
+        &copy; <span id="year"></span> PRIMACY SPX ULTRA
+    </div>
+</footer>
+
+</div>
+
+<script>
+const form = document.getElementById("pairForm");
+const phone = document.getElementById("phone");
+const submit = document.getElementById("submit");
+const result = document.getElementById("result");
+const code = document.getElementById("code");
+const message = document.getElementById("message");
+const copy = document.getElementById("copy");
+
+document.getElementById("year").textContent = new Date().getFullYear();
+
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const number = phone.value.replace(/\D/g, "");
+
+    if (number.length < 10 || number.length > 15) {
+        message.textContent = "Please enter a valid phone number with country code.";
+        message.className = "result-message error";
+        result.classList.add("show");
+        return;
+    }
+
+    submit.disabled = true;
+    submit.textContent = "CONNECTING TO WHATSAPP...";
+    result.classList.add("show");
+    code.textContent = "•••• ••••";
+    message.textContent = "Initializing pairing session. Please wait...";
+    message.className = "result-message";
+
+    try {
+        const response = await fetch("/pair", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ phone: number })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Pairing request failed.");
+        }
+
+        if (!data.code) {
+            throw new Error("No pairing code was returned. Please try again.");
+        }
+
+        code.textContent = data.code;
+        message.textContent =
+            "Open WhatsApp → Linked Devices → Link a device → Link with phone number. Enter the code above.";
+        message.className = "result-message success";
+        submit.textContent = "GENERATE NEW CODE ↗";
+
+    } catch (error) {
+        code.textContent = "ERROR";
+        message.textContent = error.message || "Connection failed. Please try again.";
+        message.className = "result-message error";
+        submit.textContent = "RETRY PAIRING ↗";
+
+    } finally {
+        submit.disabled = false;
+    }
+});
+
+copy.addEventListener("click", async () => {
+    const pairingCode = code.textContent.trim();
+
+    if (!pairingCode || pairingCode === "--------" || pairingCode === "ERROR" || pairingCode.includes("•")) {
+        message.textContent = "There is no pairing code to copy yet.";
+        message.className = "result-message error";
+        return;
+    }
+
+    try {
+        await navigator.clipboard.writeText(pairingCode);
+        message.textContent = "Pairing code copied successfully. Enter it in WhatsApp Linked Devices.";
+        message.className = "result-message success";
+    } catch {
+        message.textContent = "Copy unavailable. Please select the code and copy it manually.";
+        message.className = "result-message error";
+    }
+});
+</script>
+
 </body>
-        </html>
+</html>
