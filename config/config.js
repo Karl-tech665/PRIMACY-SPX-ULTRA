@@ -1,4 +1,3 @@
-
 const path = require("path");
 
 module.exports = {
@@ -15,7 +14,7 @@ module.exports = {
     MENU_IMAGE: path.join(__dirname, "..", "assets", "menu.jpg"),
     REPO_IMAGE: path.join(__dirname, "..", "assets", "repo.jpg"),
 
-    GITHUB_USER: "Karl-tech005",
+    GITHUB_USER: "Karl-tech665",
     GITHUB_REPO: "PRIMACY-SPX-ULTRA",
 
     PROXY: {
