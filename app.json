@@ -1,50 +1,56 @@
-"env": [
-  {
-    "name": "SESSION_ID",
-    "description": "Paste your WhatsApp session ID here",
-    "value": "",
-    "required": false
-  },
-  {
-    "name": "OWNER_NUMBER",
-    "description": "Bot owner's WhatsApp number with country code, digits only",
-    "value": "",
-    "required": true
-  },
-  {
-    "name": "OWNER_NAME",
-    "description": "Bot owner's display name",
-    "value": "PRIME",
-    "required": false
-  },
-  {
-    "name": "BOT_MODE",
-    "description": "PUBLIC or PRIVATE",
-    "value": "PUBLIC",
-    "required": false
-  },
-  {
-    "name": "PREFIX",
-    "description": "Command prefix",
-    "value": ".",
-    "required": false
-  },
-  {
-    "name": "SESSION_DIR",
-    "description": "Session storage directory",
-    "value": "./session",
-    "required": false
-  },
-  {
-    "name": "PORT",
-    "description": "Web server port",
-    "value": "3000",
-    "required": false
-  },
-  {
-    "name": "WA_VERSION",
-    "description": "Optional WhatsApp Web version",
-    "value": "",
-    "required": false
+
+{
+  "name": "PRIMACY-SPX-ULTRA",
+  "description": "PRIMACY SPX ULTRA - Premium Multi-Session WhatsApp Bot",
+  "keywords": [
+    "whatsapp",
+    "bot",
+    "baileys",
+    "primacy",
+    "multi-session"
+  ],
+  "repository": "https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA",
+  "logo": "https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/main/assets/menu.jpg",
+  "env": {
+    "SESSION_ID": {
+      "description": "Paste your WhatsApp session ID here to restore an existing session.",
+      "value": "",
+      "required": false
+    },
+    "OWNER_NUMBER": {
+      "description": "Bot owner's WhatsApp number with country code, digits only. Example: 254712345678",
+      "value": "",
+      "required": true
+    },
+    "OWNER_NAME": {
+      "description": "Bot owner's display name.",
+      "value": "PRIME",
+      "required": false
+    },
+    "BOT_MODE": {
+      "description": "Bot operating mode: PUBLIC or PRIVATE.",
+      "value": "PUBLIC",
+      "required": false
+    },
+    "PREFIX": {
+      "description": "Command prefix.",
+      "value": ".",
+      "required": false
+    },
+    "SESSION_DIR": {
+      "description": "Directory used to store WhatsApp sessions.",
+      "value": "./session",
+      "required": false
+    },
+    "PORT": {
+      "description": "Web server port. Normally supplied automatically by the host.",
+      "value": "3000",
+      "required": false
+    },
+    "WA_VERSION": {
+      "description": "Optional WhatsApp Web version.",
+      "value": "",
+      "required": false
+    }
   }
-]
+}
