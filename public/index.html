@@ -1,878 +1,1042 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#050812">
-<meta name="description" content="PRIMACY SPX ULTRA - Secure WhatsApp pairing portal.">
-<title>PRIMACY SPX ULTRA | Pairing Portal</title>
-
-<link rel="icon" href="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#030817">
+<title>PRIMACY SPX ULTRA | Pairing</title>
+<link rel="icon" href="/assets/menu.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
 <style>
 :root {
-    --bg: #050812;
-    --panel: rgba(12, 19, 34, .88);
-    --blue: #008cff;
-    --cyan: #00e5ff;
-    --white: #f4f9ff;
-    --muted: #8494ab;
-    --border: rgba(0, 183, 255, .16);
-    --glow: rgba(0, 145, 255, .18);
+  --bg:#030817;
+  --blue:#087dff;
+  --cyan:#00eaff;
+  --white:#f3faff;
+  --muted:#92abc6;
+  --border:rgba(0,184,255,.32);
 }
 
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
-
-html {
-    scroll-behavior: smooth;
-}
+* { box-sizing:border-box; margin:0; padding:0; }
 
 body {
-    background: var(--bg);
-    color: var(--white);
-    font-family: 'Inter', sans-serif;
-    min-height: 100vh;
-    overflow-x: hidden;
+  background:
+    radial-gradient(ellipse at 50% 15%,rgba(0,105,255,.2),transparent 42%),
+    linear-gradient(180,#020713,#06152b 55%,#020713);
+  color:var(--white);
+  font-family:Inter,sans-serif;
+  min-height:100vh;
+  overflow-x:hidden;
 }
 
-body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background:
-        radial-gradient(ellipse at 15% 5%, rgba(0,120,255,.13), transparent 40%),
-        radial-gradient(ellipse at 90% 55%, rgba(0,220,255,.07), transparent 40%),
-        radial-gradient(ellipse at 50% 100%, rgba(0,70,180,.12), transparent 45%);
-    z-index: -2;
+#snow {
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  z-index:30;
 }
 
-.grid-bg {
-    position: fixed;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(0,160,255,.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0,160,255,.035) 1px, transparent 1px);
-    background-size: 42px 42px;
-    pointer-events: none;
-    z-index: -1;
+.page {
+  max-width:1100px;
+  width:calc(100% - 30px);
+  margin:auto;
+  position:relative;
+  z-index:2;
 }
 
-.container {
-    width: min(100% - 36px, 1080px);
-    margin: auto;
+/* Christmas lights */
+.lights {
+  height:30px;
+  display:flex;
+  justify-content:space-around;
+  position:relative;
 }
 
-/* HEADER */
+.lights:before {
+  content:"";
+  position:absolute;
+  top:0;
+  width:100%;
+  height:15px;
+  border-top:1px solid rgba(255,255,255,.25);
+  border-radius:50%;
+}
 
+.lights span {
+  width:8px;
+  height:12px;
+  border-radius:50%;
+  margin-top:8px;
+  background:#00eaff;
+  box-shadow:0 0 10px #00eaff,0 0 22px #00eaff;
+  animation:light 1s infinite alternate;
+}
+
+.lights span:nth-child(3n) {
+  background:#ff335a;
+  box-shadow:0 0 12px #ff335a;
+  animation-delay:.4s;
+}
+.lights span:nth-child(4n) {
+  background:#fff;
+  box-shadow:0 0 12px white;
+  animation-delay:.8s;
+}
+.lights span:nth-child(5n) {
+  background:#43ffae;
+  box-shadow:0 0 12px #43ffae;
+  animation-delay:.2s;
+}
+
+/* Header */
 header {
-    height: 84px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--border);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:15px 0 20px;
+  border-bottom:1px solid var(--border);
+  gap:10px;
 }
 
 .brand {
-    display: flex;
-    align-items: center;
-    gap: 13px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+
+.logoWrap {
+  position:relative;
+  width:59px;
+  height:59px;
 }
 
 .logo {
-    width: 48px;
-    height: 48px;
-    object-fit: cover;
-    border-radius: 13px;
-    border: 1px solid rgba(0,190,255,.45);
-    box-shadow: 0 0 22px rgba(0,145,255,.18);
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  border-radius:14px;
+  border:1px solid rgba(0,220,255,.45);
+  box-shadow:0 0 22px rgba(0,140,255,.3);
+  animation:float 4s ease-in-out infinite;
 }
 
-.brand-name {
-    font-family: 'Space Grotesk', sans-serif;
-    font-weight: 800;
-    font-size: 15px;
-    letter-spacing: 1.5px;
+.brandName {
+  font-family:Orbitron,sans-serif;
+  font-weight:800;
+  font-size:clamp(12px,2.4vw,18px);
 }
 
-.brand-sub {
-    color: var(--muted);
-    font-size: 9px;
-    letter-spacing: 3px;
-    margin-top: 5px;
+.brandSub {
+  color:var(--cyan);
+  font-size:8px;
+  letter-spacing:2px;
+  margin-top:6px;
 }
 
-.header-status {
-    font-size: 10px;
-    color: #67f5ba;
-    border: 1px solid rgba(65,255,173,.18);
-    background: rgba(65,255,173,.045);
-    padding: 9px 13px;
-    border-radius: 30px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
+.status {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:9px 13px;
+  border:1px solid rgba(65,255,180,.4);
+  border-radius:30px;
+  background:rgba(0,255,150,.06);
+  color:#76ffc0;
+  font-size:10px;
+  font-weight:800;
 }
 
-.live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #39e9a1;
-    box-shadow: 0 0 10px #39e9a1;
-    animation: pulse 2s infinite;
+.statusDot {
+  width:8px;
+  height:8px;
+  background:#45ffad;
+  border-radius:50%;
+  box-shadow:0 0 12px #45ffad;
+  animation:pulse 1.5s infinite;
 }
 
-/* HERO */
-
+/* Hero */
 .hero {
-    padding: 68px 12px 35px;
-    text-align: center;
+  text-align:center;
+  padding:56px 10px 30px;
+  position:relative;
 }
 
-.eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    color: var(--cyan);
-    letter-spacing: 3px;
-    font-size: 10px;
-    margin-bottom: 20px;
+.heroTag {
+  display:inline-block;
+  border:1px solid rgba(0,210,255,.3);
+  background:rgba(0,140,255,.08);
+  border-radius:30px;
+  padding:9px 15px;
+  font-size:9px;
+  color:#c9f8ff;
+  letter-spacing:2px;
+  margin-bottom:20px;
+  box-shadow:0 0 18px rgba(0,140,255,.12);
 }
 
 .hero h1 {
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: clamp(32px, 6vw, 61px);
-    font-weight: 800;
-    letter-spacing: -2px;
-    line-height: 1.12;
+  font-family:Orbitron,sans-serif;
+  font-size:clamp(34px,7vw,72px);
+  line-height:1.15;
+  letter-spacing:-1.5px;
 }
 
 .hero h1 span {
-    background: linear-gradient(90deg, #008dff, #00f0ff);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  background:linear-gradient(90deg,#078bff,#00efff,#b5faff);
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+  filter:drop-shadow(0 0 13px rgba(0,190,255,.25));
 }
 
 .hero p {
-    color: var(--muted);
-    max-width: 550px;
-    margin: 17px auto 0;
-    font-size: 13px;
-    line-height: 1.8;
+  margin:18px auto 0;
+  max-width:570px;
+  font-size:12px;
+  line-height:1.9;
+  color:#b5cce3;
 }
 
-/* MAIN PAIR CARD */
-
-.pair-card {
-    width: min(100%, 520px);
-    margin: 15px auto 0;
-    padding: 30px;
-    border-radius: 22px;
-    border: 1px solid rgba(0,173,255,.2);
-    background: linear-gradient(145deg, rgba(13,24,41,.96), rgba(6,12,23,.98));
-    box-shadow: 0 25px 80px rgba(0,0,0,.32), 0 0 40px rgba(0,125,255,.04);
-    position: relative;
-    overflow: hidden;
+.sparkles {
+  color:#c9f8ff;
+  margin-top:20px;
+  letter-spacing:8px;
+  animation:twinkle 2s infinite alternate;
 }
 
-.pair-card::before {
-    content: "";
-    position: absolute;
-    width: 180px;
-    height: 180px;
-    border-radius: 50%;
-    background: rgba(0,145,255,.07);
-    filter: blur(60px);
-    top: -90px;
-    right: -50px;
-    pointer-events: none;
+/* Background scenery */
+.scenery {
+  position:absolute;
+  left:0;
+  right:0;
+  top:260px;
+  height:430px;
+  pointer-events:none;
+  z-index:-1;
 }
 
-.card-heading {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-bottom: 27px;
+.tree {
+  position:absolute;
+  bottom:0;
+  font-size:clamp(75px,13vw,145px);
+  filter:drop-shadow(0 0 18px rgba(0,130,255,.3));
+  animation:treeGlow 3s infinite alternate;
+}
+.tree.left { left:-22px; }
+.tree.right { right:-22px; }
+
+.snowman {
+  position:absolute;
+  right:8%;
+  bottom:22px;
+  font-size:clamp(70px,11vw,115px);
+  filter:drop-shadow(0 0 18px rgba(0,190,255,.28));
+  animation:float 5s ease-in-out infinite;
 }
 
-.card-icon {
-    width: 47px;
-    height: 47px;
-    border-radius: 14px;
-    background: rgba(0,145,255,.09);
-    border: 1px solid rgba(0,185,255,.16);
-    display: grid;
-    place-items: center;
-    font-size: 21px;
+.gift {
+  position:absolute;
+  bottom:10px;
+  font-size:42px;
+  animation:float 4s ease-in-out infinite;
+}
+.gift.g1 { left:8%; }
+.gift.g2 { left:21%; animation-delay:1.4s; }
+.gift.g3 { right:22%; animation-delay:2s; }
+
+.moon {
+  position:absolute;
+  right:10%;
+  top:20px;
+  font-size:70px;
+  opacity:.65;
+  filter:drop-shadow(0 0 30px #72caff);
 }
 
-.card-heading h2 {
-    font-size: 17px;
-    font-weight: 700;
+.sleigh {
+  position:absolute;
+  left:10%;
+  top:45px;
+  font-size:43px;
+  opacity:.65;
+  animation:sleighMove 22s linear infinite;
 }
 
-.card-heading p {
-    font-size: 11px;
-    color: var(--muted);
-    margin-top: 5px;
+/* Pair box */
+.pairCard {
+  max-width:650px;
+  margin:12px auto 0;
+  padding:26px;
+  position:relative;
+  border:1px solid rgba(0,183,255,.6);
+  border-radius:22px;
+  background:
+    radial-gradient(ellipse at top right,rgba(0,125,255,.13),transparent 50%),
+    rgba(3,11,25,.94);
+  box-shadow:0 0 20px rgba(0,130,255,.2),
+             0 0 60px rgba(0,100,255,.12),
+             inset 0 0 25px rgba(0,130,255,.06);
+  backdrop-filter:blur(15px);
 }
 
-.field-label {
-    display: block;
-    font-size: 10px;
-    color: #b6cce2;
-    letter-spacing: 1.4px;
-    margin-bottom: 10px;
+.pairHeading {
+  display:flex;
+  align-items:center;
+  gap:13px;
+  margin-bottom:24px;
 }
 
-.phone-input {
-    display: flex;
-    border: 1px solid #1a3049;
-    background: #050b15;
-    border-radius: 12px;
-    overflow: hidden;
-    transition: .25s;
+.pairIcon {
+  width:49px;
+  height:49px;
+  border-radius:14px;
+  border:1px solid var(--border);
+  background:rgba(0,140,255,.12);
+  display:grid;
+  place-items:center;
+  font-size:23px;
+  box-shadow:0 0 20px rgba(0,130,255,.15);
 }
 
-.phone-input:focus-within {
-    border-color: var(--blue);
-    box-shadow: 0 0 0 3px rgba(0,140,255,.07);
+.pairHeading h2 { font-size:18px; }
+.pairHeading p { color:var(--muted); margin-top:5px; font-size:11px; }
+
+/* Tabs */
+.tabs {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  margin-bottom:22px;
 }
 
-.phone-prefix {
-    padding: 0 15px;
-    display: grid;
-    place-items: center;
-    color: var(--cyan);
-    border-right: 1px solid #183047;
-    font-size: 14px;
+.tab {
+  padding:14px 8px;
+  border-radius:11px;
+  border:1px solid rgba(0,150,255,.35);
+  background:#030d1d;
+  color:#9dc8e9;
+  cursor:pointer;
+  font-size:10px;
+  font-weight:900;
+  transition:.25s;
 }
 
-.phone-input input {
-    width: 100%;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: white;
-    padding: 16px 13px;
-    font-family: inherit;
-    font-size: 15px;
+.tab:hover { transform:translateY(-3px); }
+
+.tab.active {
+  background:linear-gradient(100deg,#008cff,#00eaff);
+  color:#00121c;
+  border-color:transparent;
+  box-shadow:0 0 22px rgba(0,160,255,.4);
 }
 
-.phone-input input::placeholder {
-    color: #43546a;
+.panel { display:none; }
+.panel.active { display:block; animation:appear .3s; }
+
+.label {
+  display:block;
+  font-size:10px;
+  color:#c6e8ff;
+  letter-spacing:1px;
+  font-weight:700;
+  margin-bottom:10px;
 }
 
-.pair-button {
-    width: 100%;
-    margin-top: 16px;
-    border: 0;
-    border-radius: 11px;
-    padding: 16px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.3px;
-    color: #00111d;
-    background: linear-gradient(100deg, #0085ff, #00d9ff);
-    cursor: pointer;
-    transition: .25s;
-    box-shadow: 0 5px 25px rgba(0,125,255,.12);
+/* Input */
+.phoneInput {
+  display:flex;
+  border:1px solid #16436b;
+  border-radius:12px;
+  overflow:hidden;
+  background:#030a16;
+  transition:.25s;
 }
 
-.pair-button:hover {
-    filter: brightness(1.12);
-    transform: translateY(-2px);
-    box-shadow: 0 8px 28px rgba(0,145,255,.2);
+.phoneInput:focus-within {
+  border-color:var(--cyan);
+  box-shadow:0 0 18px rgba(0,170,255,.18);
 }
 
-.pair-button:disabled {
-    opacity: .55;
-    cursor: wait;
-    transform: none;
+.prefix {
+  display:grid;
+  place-items:center;
+  min-width:50px;
+  border-right:1px solid #16436b;
+  color:var(--cyan);
+  font-size:24px;
 }
 
+.phoneInput input {
+  width:100%;
+  padding:16px;
+  background:transparent;
+  color:white;
+  border:0;
+  outline:0;
+  font-family:inherit;
+  font-size:14px;
+}
+
+.phoneInput input::placeholder { color:#536b86; }
+
+/* Floating neon buttons */
+.neonButton {
+  width:100%;
+  padding:16px;
+  margin-top:17px;
+  border-radius:12px;
+  border:1px solid rgba(150,245,255,.5);
+  background:linear-gradient(100deg,#008cff,#00eaff);
+  color:#001321;
+  font-size:10px;
+  font-weight:900;
+  letter-spacing:1px;
+  cursor:pointer;
+  transition:.25s;
+  animation:buttonFloat 3.4s ease-in-out infinite;
+  box-shadow:0 0 17px rgba(0,150,255,.4),0 0 35px rgba(0,130,255,.15);
+}
+
+.neonButton:hover {
+  transform:translateY(-5px) scale(1.015);
+  box-shadow:0 0 24px rgba(0,225,255,.65),0 0 48px rgba(0,140,255,.25);
+  filter:brightness(1.12);
+}
+
+.neonButton:disabled { opacity:.55; cursor:wait; animation:none; }
+
+/* Results */
 .result {
-    display: none;
-    margin-top: 22px;
-    border: 1px solid rgba(0,210,255,.18);
-    background: rgba(2,9,18,.8);
-    padding: 20px;
-    border-radius: 14px;
-    text-align: center;
+  display:none;
+  margin-top:20px;
+  padding:19px;
+  background:rgba(0,5,15,.85);
+  border:1px solid rgba(0,180,255,.28);
+  border-radius:14px;
+  text-align:center;
 }
 
-.result.show {
-    display: block;
-    animation: fadeUp .4s ease;
+.result.show { display:block; animation:appear .35s; }
+
+.resultTitle {
+  font-size:9px;
+  letter-spacing:2px;
+  color:var(--cyan);
+  font-weight:800;
 }
 
-.result-label {
-    font-size: 9px;
-    letter-spacing: 2.5px;
-    color: var(--muted);
+.code {
+  font-family:Orbitron,sans-serif;
+  font-size:clamp(25px,6vw,36px);
+  letter-spacing:5px;
+  font-weight:800;
+  color:#00eaff;
+  text-shadow:0 0 18px rgba(0,200,255,.4);
+  margin:17px 0;
+  overflow-wrap:anywhere;
 }
 
-.pair-code {
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: clamp(25px, 6vw, 34px);
-    font-weight: 800;
-    letter-spacing: 5px;
-    color: var(--cyan);
-    margin: 17px 0;
-    text-shadow: 0 0 18px rgba(0,220,255,.12);
-    overflow-wrap: anywhere;
+.copyButton {
+  width:100%;
+  padding:13px;
+  border:1px solid rgba(0,190,255,.3);
+  border-radius:10px;
+  background:#0a2039;
+  color:#bdf3ff;
+  font-size:10px;
+  font-weight:900;
+  cursor:pointer;
+  transition:.2s;
 }
 
-.copy-button {
-    width: 100%;
-    border-radius: 9px;
-    border: 1px solid rgba(0,190,255,.16);
-    background: #0c1d30;
-    color: #bfeaff;
-    padding: 13px;
-    cursor: pointer;
-    font-size: 10px;
-    letter-spacing: 1px;
-    font-weight: 700;
+.copyButton:hover {
+  transform:translateY(-2px);
+  box-shadow:0 0 18px rgba(0,160,255,.2);
 }
 
-.copy-button:hover {
-    background: #112944;
+.message {
+  font-size:11px;
+  line-height:1.8;
+  color:var(--muted);
+  margin-top:13px;
 }
 
-.result-message {
-    font-size: 11px;
-    line-height: 1.8;
-    color: var(--muted);
-    margin-top: 13px;
+.message.error { color:#ff8c9f; }
+.message.success { color:#72ffc1; }
+
+.qrBox {
+  display:none;
+  width:fit-content;
+  max-width:100%;
+  margin:18px auto;
+  padding:13px;
+  background:#fff;
+  border-radius:12px;
+  box-shadow:0 0 28px rgba(0,220,255,.25);
 }
 
-.result-message.error {
-    color: #ff8b8b;
+/* Steps */
+.section {
+  padding:55px 0 35px;
 }
 
-.result-message.success {
-    color: #69eeb6;
+.sectionTitle {
+  text-align:center;
+  margin-bottom:24px;
 }
 
-/* CONNECTION GUIDE */
-
-.guide {
-    margin: 42px 0 50px;
+.sectionTitle small {
+  color:var(--cyan);
+  font-size:9px;
+  letter-spacing:3px;
 }
 
-.section-title {
-    text-align: center;
-    margin-bottom: 22px;
+.sectionTitle h2 {
+  font-family:Orbitron,sans-serif;
+  font-size:23px;
+  margin-top:9px;
 }
 
-.section-title small {
-    color: var(--cyan);
-    letter-spacing: 3px;
-    font-size: 9px;
+.steps {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:14px;
 }
 
-.section-title h2 {
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: 22px;
-    margin-top: 10px;
+.step {
+  padding:20px;
+  border:1px solid rgba(0,150,255,.25);
+  border-radius:15px;
+  background:linear-gradient(145deg,rgba(7,27,51,.95),rgba(3,11,24,.95));
+  transition:.3s;
+  animation:float 6s ease-in-out infinite;
 }
 
-.guide-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
+.step:nth-child(2) { animation-delay:-2s; }
+.step:nth-child(3) { animation-delay:-4s; }
+
+.step:hover {
+  transform:translateY(-6px);
+  border-color:var(--cyan);
+  box-shadow:0 0 24px rgba(0,130,255,.16);
 }
 
-.guide-card {
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    padding: 20px;
-    background: rgba(10,18,31,.75);
-    transition: .25s;
+.stepNumber {
+  color:var(--cyan);
+  font-size:11px;
+  font-weight:900;
+  margin-bottom:14px;
 }
 
-.guide-card:hover {
-    border-color: rgba(0,180,255,.4);
-    transform: translateY(-3px);
+.step h3 { font-size:13px; margin-bottom:8px; }
+.step p { color:var(--muted); font-size:11px; line-height:1.8; }
+
+/* Christmas banner */
+.greeting {
+  margin:25px 0 48px;
+  padding:24px;
+  text-align:center;
+  border:1px solid rgba(0,170,255,.3);
+  border-radius:17px;
+  background:linear-gradient(100deg,rgba(0,100,255,.1),rgba(0,200,255,.06),rgba(255,40,70,.05));
+  box-shadow:0 0 28px rgba(0,120,255,.08);
 }
 
-.guide-number {
-    color: var(--cyan);
-    font-size: 11px;
-    font-weight: 800;
+.greeting h2 { font-size:18px; color:#dffaff; }
+.greeting p { margin-top:10px; color:var(--muted); font-size:11px; line-height:1.8; }
+
+/* Platform cards */
+.apps { padding-bottom:45px; }
+
+.appsGrid {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:15px;
 }
 
-.guide-card h3 {
-    font-size: 13px;
-    margin: 12px 0 8px;
+.app {
+  display:block;
+  padding:23px;
+  text-decoration:none;
+  color:white;
+  border:1px solid rgba(0,155,255,.3);
+  border-radius:17px;
+  background:linear-gradient(145deg,#0a1b31,#030a17);
+  transition:.3s;
+  animation:float 6s ease-in-out infinite;
 }
 
-.guide-card p {
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.8;
+.app:nth-child(2) { animation-delay:-3s; }
+
+.app:hover {
+  transform:translateY(-6px);
+  border-color:var(--cyan);
+  box-shadow:0 0 23px rgba(0,150,255,.2);
 }
 
-/* APP SHOWCASE */
-
-.apps {
-    margin: 55px 0;
+.appIcon {
+  width:47px;
+  height:47px;
+  display:grid;
+  place-items:center;
+  font-size:22px;
+  border-radius:13px;
+  background:rgba(0,130,255,.1);
+  border:1px solid rgba(0,180,255,.3);
 }
 
-.apps-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
-}
+.app h3 { margin-top:15px; font-size:14px; }
+.app p { margin-top:8px; font-size:11px; color:var(--muted); line-height:1.8; }
+.appLink { display:inline-block; margin-top:15px; color:var(--cyan); font-size:10px; font-weight:900; }
 
-.app-card {
-    position: relative;
-    display: block;
-    padding: 24px;
-    border: 1px solid var(--border);
-    border-radius: 17px;
-    background: linear-gradient(145deg, #0d1929, #070d17);
-    text-decoration: none;
-    color: var(--white);
-    transition: .3s;
-    overflow: hidden;
-}
-
-.app-card:hover {
-    transform: translateY(-4px);
-    border-color: rgba(0,190,255,.4);
-    box-shadow: 0 10px 35px rgba(0,120,255,.07);
-}
-
-.app-card::after {
-    content: "";
-    position: absolute;
-    width: 100px;
-    height: 100px;
-    background: rgba(0,150,255,.07);
-    filter: blur(45px);
-    right: -20px;
-    bottom: -35px;
-}
-
-.app-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 13px;
-    display: grid;
-    place-items: center;
-    background: rgba(0,150,255,.09);
-    border: 1px solid rgba(0,190,255,.13);
-    font-size: 23px;
-}
-
-.app-card h3 {
-    font-size: 14px;
-    margin-top: 17px;
-}
-
-.app-card p {
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.8;
-    margin-top: 8px;
-}
-
-.app-link {
-    color: var(--cyan);
-    font-size: 10px;
-    letter-spacing: 1px;
-    font-weight: 700;
-    display: inline-block;
-    margin-top: 17px;
-}
-
-/* FOOTER */
-
+/* Footer */
 footer {
-    border-top: 1px solid var(--border);
-    padding: 28px 0;
-    text-align: center;
+  padding:25px 0 32px;
+  border-top:1px solid var(--border);
 }
 
-.footer-brand {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 12px;
+.footer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:15px;
 }
 
-.footer-brand img {
-    width: 27px;
-    height: 27px;
-    border-radius: 7px;
-    object-fit: cover;
+.footerBrand {
+  display:flex;
+  align-items:center;
+  gap:10px;
 }
 
-.footer-brand span {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1px;
+.footerLogo {
+  width:38px;
+  height:38px;
+  border-radius:10px;
+  object-fit:cover;
+  border:1px solid rgba(0,200,255,.35);
 }
 
-.footer-text {
-    color: #63758b;
-    font-size: 10px;
-    line-height: 1.8;
+.footerName { font-size:10px; font-weight:900; }
+.footerText { color:#829bb4; font-size:10px; line-height:1.8; }
+.footerCopy { text-align:right; color:#94b8d6; font-size:10px; line-height:1.8; }
+
+/* Motion */
+@keyframes light {
+  from { opacity:.4; transform:scale(.8); }
+  to { opacity:1; transform:scale(1.15); }
 }
 
-.footer-text a {
-    color: var(--cyan);
-    text-decoration: none;
+@keyframes pulse { 50% { opacity:.35; } }
+
+@keyframes float {
+  0%,100% { transform:translateY(0); }
+  50% { transform:translateY(-5px); }
 }
 
-/* ANIMATIONS */
-
-@keyframes pulse {
-    0%,100% { opacity: 1; }
-    50% { opacity: .35; }
+@keyframes buttonFloat {
+  0%,100% { transform:translateY(0); }
+  50% { transform:translateY(-3px); }
 }
 
-@keyframes fadeUp {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
+@keyframes twinkle {
+  from { opacity:.4; }
+  to { opacity:1; }
 }
 
-/* MOBILE */
-
-@media (max-width: 650px) {
-    header {
-        height: 72px;
-    }
-
-    .logo {
-        width: 40px;
-        height: 40px;
-        border-radius: 11px;
-    }
-
-    .brand-name {
-        font-size: 12px;
-        letter-spacing: .8px;
-    }
-
-    .brand-sub {
-        font-size: 8px;
-    }
-
-    .header-status {
-        font-size: 9px;
-        padding: 7px 10px;
-    }
-
-    .hero {
-        padding-top: 48px;
-    }
-
-    .hero h1 {
-        letter-spacing: -1px;
-    }
-
-    .pair-card {
-        padding: 22px;
-        border-radius: 18px;
-    }
-
-    .guide-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .guide-card {
-        display: flex;
-        gap: 15px;
-    }
-
-    .guide-number {
-        padding-top: 2px;
-    }
-
-    .apps-grid {
-        grid-template-columns: 1fr;
-    }
+@keyframes treeGlow {
+  from { filter:drop-shadow(0 0 8px rgba(0,100,255,.15)); }
+  to { filter:drop-shadow(0 0 22px rgba(0,170,255,.4)); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: .01ms !important;
-        transition-duration: .01ms !important;
-        scroll-behavior: auto !important;
-    }
+@keyframes appear {
+  from { opacity:0; transform:translateY(9px); }
+  to { opacity:1; transform:translateY(0); }
+}
+
+@keyframes sleighMove {
+  0% { transform:translateX(-20vw); }
+  100% { transform:translateX(110vw); }
+}
+
+/* Mobile */
+@media(max-width:700px) {
+  .page { width:calc(100% - 22px); }
+  header { padding:13px 0; }
+  .logoWrap { width:48px; height:48px; }
+  .brand { gap:9px; }
+  .brandName { font-size:11px; }
+  .brandSub { font-size:7px; letter-spacing:1.5px; }
+  .status { font-size:9px; padding:8px 10px; }
+  .hero { padding:43px 4px 28px; }
+  .hero h1 { letter-spacing:-1px; }
+  .hero p { font-size:11px; }
+  .pairCard { padding:19px; }
+  .steps,.appsGrid { grid-template-columns:1fr; }
+  .step { padding:18px; }
+  .scenery { opacity:.6; }
+  .snowman { right:0; }
+  .tree.left { left:-20px; }
+  .tree.right { right:-20px; }
+  .footer { flex-wrap:wrap; justify-content:center; text-align:center; }
+  .footerCopy { text-align:center; }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {
+    animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+  }
 }
 </style>
 </head>
 
 <body>
+<canvas id="snow"></canvas>
 
-<div class="grid-bg"></div>
+<div class="page">
 
-<div class="container">
+  <div class="lights" aria-hidden="true">
+    <span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span>
+  </div>
 
-<header>
+  <header>
     <div class="brand">
-        <img
-            class="logo"
-            src="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg"
-            alt="PRIMACY SPX ULTRA Logo"
-        >
-        <div>
-            <div class="brand-name">PRIMACY SPX ULTRA</div>
-            <div class="brand-sub">OFFICIAL PAIRING PORTAL</div>
+      <div class="logoWrap">
+        <img src="/assets/menu.jpg" class="logo" alt="PRIMACY SPX ULTRA Christmas Logo">
+      </div>
+      <div>
+        <div class="brandName">PRIMACY SPX ULTRA</div>
+        <div class="brandSub">OFFICIAL PAIRING PORTAL</div>
+      </div>
+    </div>
+
+    <div class="status">
+      <span class="statusDot"></span> ONLINE
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="heroTag">❄ &nbsp; WHATSAPP MULTI-DEVICE &nbsp; ❄</div>
+    <h1>Connect Your<br><span>WhatsApp</span></h1>
+    <p>Welcome to PRIMACY SPX ULTRA.<br>Connect your WhatsApp device securely and get started.</p>
+    <div class="sparkles">✦ ❄ ✧ ❄ ✦</div>
+  </section>
+
+  <!-- Christmas scene -->
+  <div class="scenery" aria-hidden="true">
+    <div class="moon">🌙</div>
+    <div class="sleigh">🛷</div>
+    <div class="tree left">🎄</div>
+    <div class="tree right">🎄</div>
+    <div class="snowman">☃️</div>
+    <div class="gift g1">🎁</div>
+    <div class="gift g2">🎁</div>
+    <div class="gift g3">🎁</div>
+  </div>
+
+  <!-- PAIRING CARD -->
+  <section class="pairCard">
+    <div class="pairHeading">
+      <div class="pairIcon">▣</div>
+      <div>
+        <h2>Device Pairing</h2>
+        <p>Choose how you want to connect your WhatsApp</p>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-panel="phonePanel" type="button">📱 PHONE CODE</button>
+      <button class="tab" data-panel="qrPanel" type="button">▦ QR CODE</button>
+    </div>
+
+    <!-- Phone pairing -->
+    <div class="panel active" id="phonePanel">
+      <form id="pairForm">
+        <label class="label" for="phone">PHONE NUMBER WITH COUNTRY CODE</label>
+        <div class="phoneInput">
+          <div class="prefix">＋</div>
+          <input id="phone" type="tel" inputmode="numeric" autocomplete="tel"
+            placeholder="254712345678" required>
         </div>
+        <button class="neonButton" id="pairButton" type="submit">⚡ GENERATE PAIRING CODE ↗</button>
+      </form>
+
+      <div class="result" id="phoneResult">
+        <div class="resultTitle">YOUR PAIRING CODE</div>
+        <div class="code" id="pairCode">--------</div>
+        <button class="copyButton" id="copyButton" type="button">COPY PAIRING CODE</button>
+        <p class="message" id="pairMessage">Open WhatsApp → Linked Devices → Link a device → Link with phone number.</p>
+      </div>
     </div>
 
-    <div class="header-status">
-        <span class="live-dot"></span>
-        ONLINE
+    <!-- QR pairing -->
+    <div class="panel" id="qrPanel">
+      <label class="label">SCAN WITH WHATSAPP LINKED DEVICES</label>
+      <button class="neonButton" id="qrButton" type="button">▦ GENERATE QR CODE ↗</button>
+
+      <div class="result" id="qrResult">
+        <div class="resultTitle">SCAN THIS QR CODE</div>
+        <div class="qrBox" id="qrBox"></div>
+        <p class="message" id="qrMessage">Open WhatsApp → Linked Devices → Link a device, then scan.</p>
+      </div>
     </div>
-</header>
+  </section>
 
-<section class="hero">
-    <div class="eyebrow">✦ &nbsp; WHATSAPP MULTI-DEVICE</div>
-
-    <h1>
-        Connect Your<br>
-        <span>WhatsApp</span>
-    </h1>
-
-    <p>
-        Seamlessly connect your WhatsApp account to PRIMACY SPX ULTRA.
-        Generate your pairing code and get your bot up and running.
-    </p>
-</section>
-
-<section class="pair-card">
-
-    <div class="card-heading">
-        <div class="card-icon">⌁</div>
-        <div>
-            <h2>Device Pairing</h2>
-            <p>Connect your WhatsApp account securely</p>
-        </div>
+  <!-- GUIDE -->
+  <section class="section">
+    <div class="sectionTitle">
+      <small>❄ &nbsp; QUICK START &nbsp; ❄</small>
+      <h2>Connect in 3 Steps</h2>
     </div>
 
-    <form id="pairForm">
-        <label class="field-label" for="phone">
-            PHONE NUMBER WITH COUNTRY CODE
-        </label>
+    <div class="steps">
+      <div class="step">
+        <div class="stepNumber">01 &nbsp; 📱</div>
+        <h3>Choose Your Method</h3>
+        <p>Generate a phone pairing code or QR code.</p>
+      </div>
+      <div class="step">
+        <div class="stepNumber">02 &nbsp; ⚙️</div>
+        <h3>Open WhatsApp</h3>
+        <p>Navigate to Linked Devices in WhatsApp settings.</p>
+      </div>
+      <div class="step">
+        <div class="stepNumber">03 &nbsp; ✨</div>
+        <h3>Link Your Device</h3>
+        <p>Enter your code or scan the QR to finish linking.</p>
+      </div>
+    </div>
+  </section>
 
-        <div class="phone-input">
-            <div class="phone-prefix">＋</div>
-            <input
-                id="phone"
-                type="tel"
-                inputmode="numeric"
-                autocomplete="tel"
-                placeholder="254712345678"
-                required
-            >
-        </div>
+  <!-- Christmas message -->
+  <div class="greeting">
+    <h2>🎄 Merry Christmas & Happy Holidays 🎄</h2>
+    <p>Sending warmth, joy and a little magic to the PRIMACY community this season. ❄️</p>
+  </div>
 
-        <button class="pair-button" id="submit" type="submit">
-            GENERATE PAIRING CODE &nbsp; ↗
-        </button>
-    </form>
-
-    <div class="result" id="result">
-        <div class="result-label">YOUR PAIRING CODE</div>
-
-        <div class="pair-code" id="code">--------</div>
-
-        <button class="copy-button" id="copy" type="button">
-            COPY PAIRING CODE
-        </button>
-
-        <p class="result-message" id="message">
-            Open WhatsApp → Linked Devices → Link a device → Link with phone number.
-        </p>
+  <!-- Other apps -->
+  <section class="apps">
+    <div class="sectionTitle">
+      <small>PRIMACY ECOSYSTEM</small>
+      <h2>Explore Our Platforms</h2>
     </div>
 
-</section>
+    <div class="appsGrid">
+      <a class="app" href="https://supreme-prime-proxys.vercel.app" target="_blank" rel="noopener noreferrer">
+        <div class="appIcon">🌐</div>
+        <h3>PRIME PROXY</h3>
+        <p>Explore our proxy platform and network services.</p>
+        <span class="appLink">VISIT PLATFORM ↗</span>
+      </a>
 
-<section class="guide">
-    <div class="section-title">
-        <small>QUICK START</small>
-        <h2>Connect in 3 Steps</h2>
+      <a class="app" href="https://github.com/Karl-tech005/PRIMACY-SPX-ULTRA/fork" target="_blank" rel="noopener noreferrer">
+        <div class="appIcon">⌘</div>
+        <h3>PRIMACY SPX ULTRA</h3>
+        <p>Fork the project on GitHub and join the PRIMACY ecosystem.</p>
+        <span class="appLink">FORK PROJECT ↗</span>
+      </a>
     </div>
+  </section>
 
-    <div class="guide-grid">
-        <div class="guide-card">
-            <div class="guide-number">01</div>
-            <div>
-                <h3>Enter Your Number</h3>
-                <p>Enter your WhatsApp phone number with the country code. Numbers only.</p>
-            </div>
-        </div>
-
-        <div class="guide-card">
-            <div class="guide-number">02</div>
-            <div>
-                <h3>Generate Your Code</h3>
-                <p>Press generate and wait while PRIMACY connects to WhatsApp.</p>
-            </div>
-        </div>
-
-        <div class="guide-card">
-            <div class="guide-number">03</div>
-            <div>
-                <h3>Link Your Device</h3>
-                <p>On WhatsApp, open Linked Devices and select Link with phone number to enter the code.</p>
-            </div>
-        </div>
+  <footer>
+    <div class="footer">
+      <div class="footerBrand">
+        <img src="/assets/menu.jpg" class="footerLogo" alt="PRIMACY SPX">
+        <span class="footerName">PRIMACY SPX ULTRA</span>
+      </div>
+      <div class="footerText">Built for performance.<br>Powered by ⚜️PRIME⚜️</div>
+      <div class="footerCopy">© <span id="year"></span><br>PRIMACY SPX ULTRA</div>
     </div>
-</section>
-
-<section class="apps">
-    <div class="section-title">
-        <small>THE PRIMACY ECOSYSTEM</small>
-        <h2>Explore Our Platforms</h2>
-    </div>
-
-    <div class="apps-grid">
-
-        <a
-            class="app-card"
-            href="https://supreme-prime-proxys.vercel.app"
-            target="_blank"
-            rel="noopener noreferrer"
-        >
-            <div class="app-icon">🌐</div>
-            <h3>PRIME PROXY</h3>
-            <p>Discover our proxy platform and network services.</p>
-            <span class="app-link">EXPLORE PLATFORM &nbsp; ↗</span>
-        </a>
-
-        <a
-            class="app-card"
-            href="https://github.com/Karl-tech005/PRIMACY-SPX-ULTRA"
-            target="_blank"
-            rel="noopener noreferrer"
-        >
-            <div class="app-icon">⌘</div>
-            <h3>PRIMACY SPX ULTRA</h3>
-            <p>Visit our official repository for project information and updates.</p>
-            <span class="app-link">VIEW REPOSITORY &nbsp; ↗</span>
-        </a>
-
-    </div>
-</section>
-
-<footer>
-    <div class="footer-brand">
-        <img
-            src="https://raw.githubusercontent.com/Karl-tech005/PRIMACY-SPX-ULTRA/main/assets/menu.jpg"
-            alt="PRIMACY Logo"
-        >
-        <span>PRIMACY SPX ULTRA</span>
-    </div>
-
-    <div class="footer-text">
-        Built for performance. Designed for simplicity.<br>
-        &copy; <span id="year"></span> PRIMACY SPX ULTRA
-    </div>
-</footer>
+  </footer>
 
 </div>
 
 <script>
-const form = document.getElementById("pairForm");
-const phone = document.getElementById("phone");
-const submit = document.getElementById("submit");
-const result = document.getElementById("result");
-const code = document.getElementById("code");
-const message = document.getElementById("message");
-const copy = document.getElementById("copy");
+const $ = id => document.getElementById(id);
+$("year").textContent = new Date().getFullYear();
 
-document.getElementById("year").textContent = new Date().getFullYear();
+/* Tabs */
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    tab.classList.add("active");
+    $(tab.dataset.panel).classList.add("active");
+  });
+});
 
-form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+/* Phone pairing */
+$("pairForm").addEventListener("submit", async event => {
+  event.preventDefault();
 
-    const number = phone.value.replace(/\D/g, "");
+  const number = $("phone").value.replace(/\D/g,"");
+  const button = $("pairButton");
+  const result = $("phoneResult");
+  const code = $("pairCode");
+  const message = $("pairMessage");
 
-    if (number.length < 10 || number.length > 15) {
-        message.textContent = "Please enter a valid phone number with country code.";
-        message.className = "result-message error";
-        result.classList.add("show");
-        return;
-    }
-
-    submit.disabled = true;
-    submit.textContent = "CONNECTING TO WHATSAPP...";
+  if(number.length < 10 || number.length > 15) {
     result.classList.add("show");
-    code.textContent = "•••• ••••";
-    message.textContent = "Initializing pairing session. Please wait...";
-    message.className = "result-message";
+    message.textContent = "Please enter a valid phone number with country code.";
+    message.className = "message error";
+    return;
+  }
 
-    try {
-        const response = await fetch("/pair", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ phone: number })
-        });
+  button.disabled = true;
+  button.textContent = "CONNECTING...";
+  result.classList.add("show");
+  code.textContent = "••••••••";
+  message.textContent = "Requesting pairing code...";
+  message.className = "message";
 
-        const data = await response.json();
+  try {
+    const response = await fetch("/pair", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({phone:number})
+    });
 
-        if (!response.ok) {
-            throw new Error(data.error || "Pairing request failed.");
-        }
+    const data = await response.json();
+    if(!response.ok) throw new Error(data.error || "Pairing failed.");
+    if(!data.code) throw new Error("No pairing code received.");
 
-        if (!data.code) {
-            throw new Error("No pairing code was returned. Please try again.");
-        }
-
-        code.textContent = data.code;
-        message.textContent =
-            "Open WhatsApp → Linked Devices → Link a device → Link with phone number. Enter the code above.";
-        message.className = "result-message success";
-        submit.textContent = "GENERATE NEW CODE ↗";
-
-    } catch (error) {
-        code.textContent = "ERROR";
-        message.textContent = error.message || "Connection failed. Please try again.";
-        message.className = "result-message error";
-        submit.textContent = "RETRY PAIRING ↗";
-
-    } finally {
-        submit.disabled = false;
-    }
+    code.textContent = data.code;
+    message.textContent = "WhatsApp → Linked Devices → Link a device → Link with phone number, then enter your code.";
+    message.className = "message success";
+    button.textContent = "GENERATE NEW CODE ↗";
+  } catch(err) {
+    code.textContent = "ERROR";
+    message.textContent = err.message || "Connection failed. Try again.";
+    message.className = "message error";
+    button.textContent = "RETRY PAIRING ↗";
+  } finally {
+    button.disabled = false;
+  }
 });
 
-copy.addEventListener("click", async () => {
-    const pairingCode = code.textContent.trim();
+/* Copy code */
+$("copyButton").addEventListener("click", async () => {
+  const code = $("pairCode").textContent.trim();
+  const message = $("pairMessage");
 
-    if (!pairingCode || pairingCode === "--------" || pairingCode === "ERROR" || pairingCode.includes("•")) {
-        message.textContent = "There is no pairing code to copy yet.";
-        message.className = "result-message error";
-        return;
-    }
+  if(!code || code === "--------" || code === "ERROR" || code.includes("•")) {
+    message.textContent = "Generate a pairing code first.";
+    message.className = "message error";
+    return;
+  }
 
-    try {
-        await navigator.clipboard.writeText(pairingCode);
-        message.textContent = "Pairing code copied successfully. Enter it in WhatsApp Linked Devices.";
-        message.className = "result-message success";
-    } catch {
-        message.textContent = "Copy unavailable. Please select the code and copy it manually.";
-        message.className = "result-message error";
-    }
+  try {
+    await navigator.clipboard.writeText(code);
+    message.textContent = "Code copied successfully.";
+    message.className = "message success";
+  } catch {
+    message.textContent = "Copy failed. Please copy the code manually.";
+    message.className = "message error";
+  }
 });
+
+/* QR pairing */
+$("qrButton").addEventListener("click", async () => {
+  const button = $("qrButton");
+  const result = $("qrResult");
+  const box = $("qrBox");
+  const message = $("qrMessage");
+
+  button.disabled = true;
+  button.textContent = "GENERATING QR...";
+  result.classList.add("show");
+  box.style.display = "none";
+  box.innerHTML = "";
+  message.textContent = "Waiting for QR session...";
+  message.className = "message";
+
+  try {
+    const response = await fetch("/pair/qr", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({})
+    });
+
+    const data = await response.json();
+    if(!response.ok) throw new Error(data.error || "QR request failed.");
+    if(!data.qr) throw new Error("QR data not returned.");
+    if(typeof QRCode === "undefined") throw new Error("QR library unavailable.");
+
+    box.style.display = "block";
+    new QRCode(box,{
+      text:data.qr,
+      width:230,
+      height:230,
+      colorDark:"#071322",
+      colorLight:"#ffffff",
+      correctLevel:QRCode.CorrectLevel.H
+    });
+
+    message.textContent = "Open WhatsApp → Linked Devices → Link a device, then scan.";
+    message.className = "message success";
+    button.textContent = "GENERATE NEW QR ↗";
+  } catch(err) {
+    message.textContent = err.message || "QR pairing failed.";
+    message.className = "message error";
+    button.textContent = "RETRY QR ↗";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Snow animation */
+(() => {
+  const canvas = $("snow");
+  const ctx = canvas.getContext("2d");
+  const reduced = matchMedia("(prefers-reduced-motion:reduce)").matches;
+  let w,h,flakes=[];
+
+  function resize(){
+    w=canvas.width=innerWidth;
+    h=canvas.height=innerHeight;
+    flakes=Array.from({length:Math.min(130,Math.floor(w/6))},()=>({
+      x:Math.random()*w,
+      y:Math.random()*h,
+      r:Math.random()*2+0.4,
+      speed:Math.random()*1.3+0.3,
+      drift:Math.random()-.5,
+      alpha:Math.random()*.7+.2
+    }));
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,w,h);
+    flakes.forEach(f=>{
+      ctx.beginPath();
+      ctx.arc(f.x,f.y,f.r,0,Math.PI*2);
+      ctx.fillStyle=`rgba(235,248,255,${f.alpha})`;
+      ctx.fill();
+
+      if(!reduced){
+        f.y+=f.speed;
+        f.x+=f.drift;
+        if(f.y>h+5){f.y=-5;f.x=Math.random()*w;}
+        if(f.x>w)f.x=0;
+        if(f.x<0)f.x=w;
+      }
+    });
+    if(!reduced) requestAnimationFrame(draw);
+  }
+
+  addEventListener("resize",resize);
+  resize();
+  draw();
+})();
 </script>
-
 </body>
 </html>
