@@ -36,15 +36,16 @@ function ownerSwitch(name, icon, label, note) {
     };
 }
 
-// A per-group protection switch such as .antilink (group admins and owner)
-function groupSwitch(name, label) {
+// A per-group protection switch such as .antilink (group admins and owner).
+// `defaultOn` matches what utils/protection.js assumes before the switch has ever been set.
+function groupSwitch(name, label, defaultOn = false) {
     return {
         name,
         async execute(sock, from, args, msg, extra = {}) {
             if (!from.endsWith("@g.us")) return say(sock, from, msg, "❌ Group only.");
             const sender = who(msg, extra);
             if (!isOwner(sender, extra) && !(await isAdmin(sock, from, sender))) return say(sock, from, msg, "❌ Admin/Owner only.");
-            const value = nextValue(args[0], groupSettings.get(from, name, true));
+            const value = nextValue(args[0], groupSettings.get(from, name, defaultOn));
             groupSettings.set(from, name, value);
             await say(sock, from, msg, `🛡️ ${label}: *${value ? "ON" : "OFF"}*`);
         }
@@ -108,18 +109,18 @@ module.exports = [
     {
         name: "setprefix",
         async execute(sock, from, args, msg, extra = {}) {
-            // Prefix is stored per paired session; only that session owner/developer may change it.
-            const sender = who(msg, extra);
-            if (!isOwner(sender, extra)) return say(sock, from, msg, "❌ Only the paired account owner can change this session's prefix.");
+            // The prefix is shared by every paired number, so only the developer can change it
+            if (!isDev(who(msg, extra))) return say(sock, from, msg, "❌ Only the developer can change the prefix for everyone.");
             if (!args[0] || args[0].length > 3) return say(sock, from, msg, "❌ Usage: .setprefix <1-3 symbols>   e.g. .setprefix !");
-            const key = `${extra.sessionOwner}_prefix`;
-            settingsStore.set(key, args[0]);
-            await say(sock, from, msg, `✅ Prefix changed for this session to: *${args[0]}*\n_It persists across restarts._`);
+            config.PREFIX = args[0];
+            await say(sock, from, msg, `✅ Prefix changed to: *${args[0]}*\n_This lasts until the bot restarts. To keep it, set PREFIX on Render._`);
         }
     },
     ownerSwitch("autoread", "👀", "Auto-read", "Marks incoming messages as read."),
     ownerSwitch("alwaysonline", "🟢", "Always online", "Keeps your number showing as online."),
     ownerSwitch("autobio", "📝", "Auto-bio", "Changes your About text every hour."),
+    ownerSwitch("antidelete", "🗑️", "Antidelete", "Resends anything deleted in your chats back to you."),
+    ownerSwitch("autoreact", "💫", "Auto-react", "Reacts to every incoming message with a random emoji."),
     {
         name: "broadcast", aliases: ["bc"],
         async execute(sock, from, args, msg, extra = {}) {
@@ -192,8 +193,16 @@ module.exports = [
     },
 
     // ───── group protection ─────
-    groupSwitch("antilink", "Antilink"),
-    groupSwitch("antispam", "Antispam"),
+    groupSwitch("antilink", "Antilink", true),
+    groupSwitch("antispam", "Antispam", true),
+    groupSwitch("antitag", "Antitag"),
+    groupSwitch("antiviewonce", "Anti-view-once"),
+    groupSwitch("antisticker", "Antisticker"),
+    groupSwitch("antigif", "Antigif"),
+    groupSwitch("antiimage", "Antiimage"),
+    groupSwitch("antiaudio", "Antiaudio"),
+    groupSwitch("anticontact", "Anticontact"),
+    groupSwitch("antibadword", "Antibadword"),
 
     // ───── group members ─────
     memberAction("promote", "promote", "Promoted"),
