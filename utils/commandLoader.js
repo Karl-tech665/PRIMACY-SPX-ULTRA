@@ -10,9 +10,7 @@ const ROOT_COMMANDS = path.join(__dirname, "..", "commands");
 const VENDOR_ROOT = path.join(__dirname, "..", "vendor", "cyntron");
 const VENDOR_COMMANDS = path.join(VENDOR_ROOT, "commands");
 
-/* ─────────────────────────────────────────────
-   FILE LOADER
-───────────────────────────────────────────── */
+/* FILE DISCOVERY */
 
 function walkFiles(directory) {
     if (!fs.existsSync(directory)) return [];
@@ -38,9 +36,7 @@ function walkFiles(directory) {
     return files;
 }
 
-/* ─────────────────────────────────────────────
-   COMMAND NAME HANDLING
-───────────────────────────────────────────── */
+/* COMMAND NAMES */
 
 function normalizeCommandName(name) {
     return String(name || "")
@@ -76,9 +72,7 @@ function getCommandNames(command) {
         .filter(Boolean);
 }
 
-/* ─────────────────────────────────────────────
-   COMMAND REGISTRATION
-───────────────────────────────────────────── */
+/* COMMAND REGISTRATION */
 
 function registerCommand(command, isVendor = false) {
     if (!command || typeof command.execute !== "function") {
@@ -87,17 +81,17 @@ function registerCommand(command, isVendor = false) {
 
     const names = getCommandNames(command);
 
-    if (!names.length) {
-        return false;
-    }
+    if (!names.length) return false;
 
     let registered = false;
 
-    for (const name of names) {
-        // PRIMACY commands always have priority.
-        if (isVendor && commands.has(name)) {
-            continue;
-        }
+    for (const rawName of names) {
+        const name = normalizeCommandName(rawName);
+
+        if (!name) continue;
+
+        // PRIMACY commands take priority over vendor commands.
+        if (isVendor && commands.has(name)) continue;
 
         commands.set(name, command);
         registered = true;
@@ -106,9 +100,7 @@ function registerCommand(command, isVendor = false) {
     return registered;
 }
 
-/* ─────────────────────────────────────────────
-   LOAD PRIMACY COMMANDS
-───────────────────────────────────────────── */
+/* LOAD PRIMACY COMMANDS */
 
 function loadRootCommands(directory = ROOT_COMMANDS) {
     let loaded = 0;
@@ -118,8 +110,6 @@ function loadRootCommands(directory = ROOT_COMMANDS) {
             delete require.cache[require.resolve(file)];
 
             const exported = require(file);
-
-            // Supports both single-command and array exports.
             const commandList = Array.isArray(exported)
                 ? exported
                 : [exported];
@@ -137,14 +127,12 @@ function loadRootCommands(directory = ROOT_COMMANDS) {
         }
     }
 
-    console.log(`[PRIMACY] Root command modules loaded: ${loaded}`);
+    console.log(`[PRIMACY] Root commands loaded: ${loaded}`);
 
     return loaded;
 }
 
-/* ─────────────────────────────────────────────
-   VENDOR GLOBALS
-───────────────────────────────────────────── */
+/* VENDOR GLOBALS */
 
 function initializeVendorGlobals() {
     global.__ROOT__ = VENDOR_ROOT;
@@ -164,9 +152,7 @@ function initializeVendorGlobals() {
     };
 }
 
-/* ─────────────────────────────────────────────
-   VENDOR CONFIGURATION AND DATABASE
-───────────────────────────────────────────── */
+/* VENDOR CONFIG AND DATABASE */
 
 function loadVendorConfig() {
     const configPath = path.join(VENDOR_ROOT, "config.js");
@@ -177,7 +163,6 @@ function loadVendorConfig() {
 
     try {
         if (fs.existsSync(configPath)) {
-            delete require.cache[require.resolve(configPath)];
             config = require(configPath);
         }
     } catch (error) {
@@ -189,7 +174,6 @@ function loadVendorConfig() {
 
     try {
         if (fs.existsSync(databasePath)) {
-            delete require.cache[require.resolve(databasePath)];
             database = require(databasePath);
         }
     } catch (error) {
@@ -205,9 +189,7 @@ function loadVendorConfig() {
     };
 }
 
-/* ─────────────────────────────────────────────
-   GROUP ADMIN DETECTION
-───────────────────────────────────────────── */
+/* PARTICIPANT MATCHING */
 
 function cleanJid(value) {
     return String(value || "")
@@ -238,6 +220,8 @@ function participantIsAdmin(participant) {
     );
 }
 
+/* GROUP CONTEXT */
+
 async function getGroupContext(sock, from, sender, suppliedMetadata) {
     const result = {
         groupMetadata: null,
@@ -250,7 +234,8 @@ async function getGroupContext(sock, from, sender, suppliedMetadata) {
     }
 
     try {
-        const metadata = suppliedMetadata ||
+        const metadata =
+            suppliedMetadata ||
             await sock.groupMetadata(from);
 
         if (!metadata) return result;
@@ -284,9 +269,7 @@ async function getGroupContext(sock, from, sender, suppliedMetadata) {
     }
 }
 
-/* ─────────────────────────────────────────────
-   QUOTED MESSAGE EXTRACTION
-───────────────────────────────────────────── */
+/* QUOTED MESSAGE */
 
 function getQuotedMessage(msg) {
     const message = msg?.message || {};
@@ -308,7 +291,6 @@ function getQuotedMessage(msg) {
         if (quoted) return quoted;
     }
 
-    // Handle common WhatsApp message wrappers.
     const wrappers = [
         "ephemeralMessage",
         "viewOnceMessage",
@@ -331,9 +313,7 @@ function getQuotedMessage(msg) {
     return null;
 }
 
-/* ─────────────────────────────────────────────
-   ADAPT CYNTRON COMMANDS TO PRIMACY
-───────────────────────────────────────────── */
+/* ADAPT CYNTRON COMMANDS */
 
 function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
     if (command.__primacyAdapted) return command;
@@ -347,6 +327,43 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
         msg,
         extra = {}
     ) {
+        /*
+         * SUPPORT BOTH EXECUTION FORMATS:
+         *
+         * PRIMACY:
+         * execute(sock, from, args, msg, extra)
+         *
+         * CYNTRON:
+         * execute(sock, msg, args, extra)
+         */
+
+        if (
+            from &&
+            typeof from === "object" &&
+            from.key &&
+            (!msg || !msg.key)
+        ) {
+            const legacyMessage = from;
+            const legacyExtra =
+                msg && typeof msg === "object" ? msg : {};
+
+            from =
+                legacyExtra.from ||
+                legacyMessage.key.remoteJid ||
+                "";
+
+            msg = legacyMessage;
+            extra = legacyExtra;
+        }
+
+        if (!Array.isArray(args)) {
+            args = [];
+        }
+
+        if (!extra || typeof extra !== "object") {
+            extra = {};
+        }
+
         const sender =
             extra.sender ||
             msg?.key?.participant ||
@@ -357,10 +374,15 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             String(from || "").endsWith("@g.us")
         );
 
+        const fromMe = Boolean(
+            extra.fromMe ||
+            msg?.key?.fromMe
+        );
+
         const ownerStatus = Boolean(
             isOwner(sender, {
                 ...extra,
-                fromMe: Boolean(extra.fromMe),
+                fromMe,
                 sessionOwner: extra.sessionOwner
             })
         );
@@ -445,7 +467,7 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             getCommandCount: () => commands.size
         };
 
-        /* Vendor command permissions */
+        /* COMMAND PERMISSIONS */
 
         if (command.groupOnly && !isGroup) {
             return reply(
@@ -453,7 +475,10 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             );
         }
 
-        if (command.adminOnly && !groupContext.isAdmin) {
+        if (
+            command.adminOnly &&
+            !groupContext.isAdmin
+        ) {
             return reply(
                 "This command requires group admin privileges."
             );
@@ -474,23 +499,26 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             );
         }
 
-        /* PRIMACY private/public mode */
+        /* PRIVATE MODE */
 
         const sessionOwner = extra.sessionOwner;
 
         const mode = sessionOwner
-            ? settingsStore.get(`${sessionOwner}_mode`, "public")
+            ? settingsStore.get(
+                `${sessionOwner}_mode`,
+                "public"
+            )
             : "public";
 
         if (
             mode === "private" &&
-            !extra.fromMe &&
+            !fromMe &&
             !ownerStatus
         ) {
             return;
         }
 
-        /* Execute original Cyntron command */
+        /* ORIGINAL CYNTRON EXECUTION */
 
         try {
             return await originalExecute.call(
@@ -524,9 +552,7 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
     return command;
 }
 
-/* ─────────────────────────────────────────────
-   LOAD VENDOR COMMANDS
-───────────────────────────────────────────── */
+/* LOAD VENDOR COMMANDS */
 
 function loadVendorCommands() {
     if (!fs.existsSync(VENDOR_COMMANDS)) {
@@ -552,13 +578,6 @@ function loadVendorCommands() {
             delete require.cache[require.resolve(file)];
 
             const exported = require(file);
-
-            /*
-             * IMPORTANT:
-             * Some Cyntron files export one command.
-             * Others export arrays containing many commands.
-             * Both formats are supported here.
-             */
 
             const commandList = Array.isArray(exported)
                 ? exported
@@ -605,9 +624,7 @@ function loadVendorCommands() {
     return loaded;
 }
 
-/* ─────────────────────────────────────────────
-   MAIN COMMAND LOADER
-───────────────────────────────────────────── */
+/* MAIN LOADER */
 
 function loadCommands(rootDirectory = ROOT_COMMANDS) {
     commands.clear();
@@ -624,9 +641,7 @@ function loadCommands(rootDirectory = ROOT_COMMANDS) {
     return commands;
 }
 
-/* ─────────────────────────────────────────────
-   EXPORTS
-───────────────────────────────────────────── */
+/* EXPORTS */
 
 module.exports = {
     loadCommands,
