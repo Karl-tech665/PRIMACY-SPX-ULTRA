@@ -51,9 +51,11 @@ function registerCommand(command, isVendor = false) {
     ];
 
     for (const rawName of names) {
+        // FIX: Normalize the actual name, not the command object.
         const name = normalizeCommandName(rawName);
         if (!name) continue;
 
+        // PRIMACY commands have priority over vendor commands.
         if (isVendor && commands.has(name)) continue;
 
         commands.set(name, command);
@@ -64,6 +66,7 @@ function loadRootCommands() {
     for (const file of walkFiles(ROOT_COMMANDS)) {
         try {
             delete require.cache[require.resolve(file)];
+
             const command = require(file);
             registerCommand(command, false);
         } catch (error) {
@@ -98,6 +101,7 @@ function loadVendorConfig() {
 
     try {
         const configPath = path.join(VENDOR_ROOT, "config.js");
+
         if (fs.existsSync(configPath)) {
             config = require(configPath);
         }
@@ -107,6 +111,7 @@ function loadVendorConfig() {
 
     try {
         const databasePath = path.join(VENDOR_ROOT, "database.js");
+
         if (fs.existsSync(databasePath)) {
             database = require(databasePath);
         }
@@ -140,8 +145,10 @@ function sameParticipant(participant, target) {
 }
 
 function participantIsAdmin(participant) {
-    return participant?.admin === "admin" ||
-        participant?.admin === "superadmin";
+    return (
+        participant?.admin === "admin" ||
+        participant?.admin === "superadmin"
+    );
 }
 
 async function getGroupContext(sock, from, sender) {
@@ -167,7 +174,7 @@ async function getGroupContext(sock, from, sender) {
             isAdmin: participantIsAdmin(senderParticipant),
             isBotAdmin: participantIsAdmin(botParticipant)
         };
-    } catch (error) {
+    } catch {
         return {
             metadata: null,
             isAdmin: false,
@@ -231,7 +238,6 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
 
         const vendorExtra = {
             ...extra,
-
             sock,
             from,
             sender,
@@ -247,7 +253,6 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             isOwner: ownerStatus,
             isAdmin: groupContext.isAdmin,
             isBotAdmin: groupContext.isBotAdmin,
-
             groupMetadata: groupContext.metadata,
 
             reply,
@@ -256,7 +261,6 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             getCommandCount: () => commands.size
         };
 
-        // Command access restrictions
         if (command.groupOnly && !extra.isGroup) {
             return reply("This command can only be used in groups.");
         }
@@ -273,18 +277,13 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             return reply("This command is restricted to the owner.");
         }
 
-        // Per-session public/private mode
         const sessionOwner = extra.sessionOwner;
 
         const mode = sessionOwner
             ? settingsStore.get(`${sessionOwner}_mode`, "public")
             : "public";
 
-        if (
-            mode === "private" &&
-            !extra.fromMe &&
-            !ownerStatus
-        ) {
+        if (mode === "private" && !extra.fromMe && !ownerStatus) {
             return;
         }
 
