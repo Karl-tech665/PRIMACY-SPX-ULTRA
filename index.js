@@ -1,6 +1,8 @@
+
 globalThis.crypto = require('node:crypto').webcrypto;
 
-const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+// Suppress sensitive Baileys session logs
+const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
 
 for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
     const original = console[level].bind(console);
@@ -15,26 +17,24 @@ require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
+const mongoose = require('mongoose');
 const figlet = require('figlet');
 const chalk = require('chalk');
 const pino = require('pino');
 
+const baileys = require('@whiskeysockets/baileys');
 const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason
-} = require('@whiskeysockets/baileys');
+} = baileys;
+
+const { useMongoAuthState } = require('@ecync/wsm');
 
 const config = require('./config/config');
 const { loadCommands } = require('./utils/commandLoader');
-const { attachVendorEvents } = require('./utils/vendorEvents');
-const { enforceProtection } = require('./utils/protection');
 const { autoJoinGroups, autoFollowChannels } = require('./utils/autoFeatures');
-const { sendWelcome, sendSessionId } = require('./utils/welcome');
-const { unwrap } = require('./utils/media');
-const settingsStore = require('./utils/settingsStore');
-const groupSettings = require('./utils/groupSettingsStore');
-const quotes = require('./autobioQuotes.json');
+const { sendStylishSuccessMessage } = require('./utils/message');
 
 const logger = pino({ level: 'silent' });
 const commands = loadCommands(path.join(__dirname, 'commands'));
@@ -44,14 +44,33 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/assets', express.static(path.join(__dirname, 'assets')));
 
 const sessions = new Map();
 const pendingPairings = new Map();
 const reconnectTimers = new Map();
 const welcomePending = new Set();
 
+const MONGO_URI = process.env.MONGO_URI;
+
+if (!MONGO_URI) {
+    console.error('❌ FATAL ERROR: MONGO_URI is not set.');
+    process.exit(1);
+}
+
+mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 15000 })
+    .then(() => console.log('✅ Database connected'))
+    .catch(err => console.error('❌ DB Error:', err.message));
+
+const AUTH_STORE = (process.env.AUTH_STORE || 'file').toLowerCase();
 const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'session');
+
+async function loadAuthState(id) {
+    if (AUTH_STORE === 'mongo') {
+        return useMongoAuthState(MONGO_URI, { session: id });
+    }
+
+    return useMultiFileAuthState(path.join(SESSION_ROOT, id));
+}
 
 function deleteSessionFiles(id) {
     try {
@@ -59,92 +78,104 @@ function deleteSessionFiles(id) {
             recursive: true,
             force: true
         });
-    } catch (e) {}
+    } catch (_) {}
 }
 
-function stopTimers(sock) {
-    for (const t of sock?.__timers || []) clearInterval(t);
-    if (sock) sock.__timers = [];
+async function forceDeleteSessionFromDB(phone) {
+    const id = `user_${phone}`;
+
+    deleteSessionFiles(id);
+
+    if (AUTH_STORE !== 'mongo') return;
+
+    try {
+        if (mongoose.connection.readyState !== 1) {
+            console.log('⚠️ MongoDB not connected; skipped session cleanup.');
+            return;
+        }
+
+        const db = mongoose.connection.db;
+        const filter = {
+            $or: [
+                { _id: id },
+                { session: id },
+                { sessionId: id },
+                { id: id },
+                { _id: { $regex: '^' + id } }
+            ]
+        };
+
+        let total = 0;
+
+        for (const { name } of await db.listCollections().toArray()) {
+            if (name.startsWith('system.')) continue;
+
+            const result = await db.collection(name).deleteMany(filter);
+            total += result.deletedCount || 0;
+        }
+
+        console.log(`🗑️ Removed ${total} stored session document(s).`);
+    } catch (e) {
+        console.error('⚠️ Session cleanup error:', e.message);
+    }
+}
+
+function clearReconnect(id) {
+    const timer = reconnectTimers.get(id);
+    if (timer) {
+        clearTimeout(timer);
+        reconnectTimers.delete(id);
+    }
 }
 
 function destroySocket(id) {
-    if (reconnectTimers.has(id)) {
-        clearTimeout(reconnectTimers.get(id));
-        reconnectTimers.delete(id);
-    }
+    clearReconnect(id);
 
     const old = sessions.get(id);
+    if (!old) return;
 
-    if (old) {
-        stopTimers(old);
-        try {
-            old.ev.removeAllListeners();
-            old.end(undefined);
-        } catch (e) {}
-        sessions.delete(id);
-    }
+    // Remove listeners first to prevent intentional shutdown from triggering reconnect.
+    try {
+        old.ev.removeAllListeners();
+        old.end(undefined);
+    } catch (_) {}
+
+    sessions.delete(id);
 }
 
-function getWaVersion() {
+async function getWaVersion() {
     if (!process.env.WA_VERSION) return undefined;
 
-    const v = process.env.WA_VERSION
+    const version = process.env.WA_VERSION
         .split(/[.,]/)
         .map(n => parseInt(n, 10))
         .filter(n => !isNaN(n));
 
-    if (v.length === 3) {
-        console.log(`🌐 Using WA_VERSION override ${v.join('.')}`);
-        return v;
+    if (version.length === 3) {
+        console.log(`🌐 WA version override: ${version.join('.')}`);
+        return version;
     }
 
-    console.log('⚠️ Invalid WA_VERSION format. Ignoring it.');
+    console.log('⚠️ Invalid WA_VERSION; using Baileys default.');
     return undefined;
 }
 
-async function createSession(id, initialPhone, pairingMode = 'code') {
-    let phone = initialPhone || '';
+async function createSession(id, phone) {
+    const { state, saveCreds } = await loadAuthState(id);
+    const version = await getWaVersion();
 
-    const { state, saveCreds } = await useMultiFileAuthState(
-        path.join(SESSION_ROOT, id)
-    );
-
-    if (!phone && state.creds.me?.id) {
-        phone = String(state.creds.me.id)
-            .split('@')[0]
-            .split(':')[0];
-    }
-
-    const version = getWaVersion();
     const msgStore = new Map();
-    const msgMeta = new Map();
 
-    function rememberMsg(m) {
-        if (!m?.key?.id || !m.message) return;
+    function rememberMsg(message) {
+        if (!message?.key?.id || !message.message) return;
 
-        msgStore.set(m.key.id, m.message);
+        msgStore.set(message.key.id, message.message);
 
         if (msgStore.size > 500) {
             msgStore.delete(msgStore.keys().next().value);
         }
-
-        if (!m.key.fromMe) {
-            const from = m.key.remoteJid;
-            const isGroup = !!from && from.endsWith('@g.us');
-
-            msgMeta.set(m.key.id, {
-                sender: isGroup ? (m.key.participant || from) : from,
-                from,
-                isGroup
-            });
-
-            if (msgMeta.size > 500) {
-                msgMeta.delete(msgMeta.keys().next().value);
-            }
-        }
     }
 
-    // Socket configuration based on your mini-bot that paired successfully.
     const sock = makeWASocket({
         ...(version ? { version } : {}),
         auth: state,
@@ -155,43 +186,51 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
         getMessage: async key => msgStore.get(key.id)
     });
 
-    sock.__timers = [];
     sessions.set(id, sock);
+
+    let codeRequested = false;
+    let reconnectAllowed = true;
+    let pairingTimer = null;
 
     sock.ev.on('creds.update', saveCreds);
 
-    // Attach vendor event handlers to this session.
-    attachVendorEvents(sock);
+    function finishPairingError(error) {
+        const pending = pendingPairings.get(id);
+        if (!pending) return;
 
-    let codeRequested = false;
+        clearTimeout(pending.timeout);
+        pendingPairings.delete(id);
+        pending.reject(error);
+    }
 
     async function requestCode() {
-        if (
-            codeRequested ||
-            pairingMode === 'qr' ||
-            state.creds.registered ||
-            !pendingPairings.has(id)
-        ) return;
+        if (codeRequested) return;
+        if (state.creds.registered) return;
+        if (!pendingPairings.has(id)) return;
+        if (sessions.get(id) !== sock) return;
 
         codeRequested = true;
 
         const pending = pendingPairings.get(id);
 
         try {
+            console.log(`🔑 Requesting pairing code for ${pending.phone}...`);
+
             const code = await sock.requestPairingCode(pending.phone);
 
-            console.log(`🔑 Pairing code generated for ${pending.phone}`);
+            if (sessions.get(id) !== sock) return;
 
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
             welcomePending.add(id);
-            clearTimeout(pending.timeout);
-            pendingPairings.delete(id);
-            pending.resolve(code);
-        } catch (e) {
-            console.error('❌ Pairing code failed:', e.message);
 
-            clearTimeout(pending.timeout);
-            pendingPairings.delete(id);
-            pending.reject(e);
+            console.log(`✅ Pairing code generated for ${pending.phone}`);
+
+            pending.resolve(code);
+        } catch (error) {
+            codeRequested = false;
+            console.error('❌ Pairing code request failed:', error.message);
+            finishPairingError(error);
         }
     }
 
@@ -202,65 +241,42 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             console.log(`🔄 [${id}] ${connection}`);
         }
 
-        // QR pairing endpoint.
-        if (qr && pairingMode === 'qr') {
-            const pending = pendingPairings.get(id);
-
-            if (pending && pending.mode === 'qr') {
-                clearTimeout(pending.timeout);
-                pendingPairings.delete(id);
-                welcomePending.add(id);
-                pending.resolve(qr);
-            }
+        // Same pairing approach as the working mini-bot.
+        if (connection === 'connecting' && !state.creds.registered) {
+            if (pairingTimer) clearTimeout(pairingTimer);
+            pairingTimer = setTimeout(requestCode, 3000);
         }
 
-        // Mini-bot pairing sequence: connecting -> wait 3 seconds -> request code.
-        if (pairingMode === 'code' && connection === 'connecting') {
-            setTimeout(requestCode, 3000);
+        // QR event fallback
+        if (qr && !state.creds.registered && pendingPairings.has(id)) {
+            if (pairingTimer) clearTimeout(pairingTimer);
+            pairingTimer = setTimeout(requestCode, 1500);
         }
 
         if (connection === 'open') {
-            if (sock.user?.id) {
-                phone = String(sock.user.id)
-                    .split('@')[0]
-                    .split(':')[0];
-            }
+            clearReconnect(id);
 
-            console.log(`✅ ${id} connected as ${sock.user.id}`);
-
-            stopTimers(sock);
-
-            sock.__timers.push(setInterval(() => {
-                if (settingsStore.get(`${phone}_alwaysonline`, false)) {
-                    sock.sendPresenceUpdate('available').catch(() => {});
-                }
-            }, 30000));
-
-            sock.__timers.push(setInterval(async () => {
-                if (settingsStore.get(`${phone}_autobio`, false)) {
-                    try {
-                        await sock.updateProfileStatus(
-                            quotes[Math.floor(Math.random() * quotes.length)]
-                        );
-                    } catch (e) {}
-                }
-            }, 3600000));
+            console.log(`✅ [${id}] Connected as ${sock.user?.id || 'unknown'}`);
 
             if (welcomePending.has(id)) {
                 welcomePending.delete(id);
 
                 setTimeout(async () => {
-                    try {
-                        await sendWelcome(sock, phone, commands);
-                    } catch (e) {
-                        console.error('Welcome failed:', e.message);
-                    }
+                    if (sessions.get(id) !== sock) return;
 
                     try {
-                        await new Promise(r => setTimeout(r, 3000));
-                        await sendSessionId(sock, phone, state.creds);
-                    } catch (e) {
-                        console.error('Session ID failed:', e.message);
+                        const sessionString =
+                            'PRIMACY-SPX:~' +
+                            Buffer.from(JSON.stringify(state.creds)).toString('base64');
+
+                        await sendStylishSuccessMessage(
+                            sock,
+                            phone + '@s.whatsapp.net',
+                            commands,
+                            sessionString
+                        );
+                    } catch (error) {
+                        console.error('Welcome message failed:', error.message);
                     }
 
                     autoJoinGroups(sock, phone).catch(() => {});
@@ -272,165 +288,90 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
         if (connection === 'close') {
             if (sessions.get(id) !== sock) return;
 
-            stopTimers(sock);
+            if (pairingTimer) {
+                clearTimeout(pairingTimer);
+                pairingTimer = null;
+            }
 
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const reason = lastDisconnect?.error?.message || '';
 
-            console.log(
-                `⚠️ [${id}] closed (code ${statusCode}) ${lastDisconnect?.error?.message || ''}`
-            );
+            console.log(`⚠️ [${id}] closed (code ${statusCode}) ${reason}`);
+
+            // Do not reconnect while a pairing code request is pending.
+            if (pendingPairings.has(id)) {
+                reconnectAllowed = false;
+                finishPairingError(
+                    new Error(`WhatsApp connection closed before pairing code was generated (code ${statusCode || 'unknown'}).`)
+                );
+            }
 
             sessions.delete(id);
 
             if (statusCode === DisconnectReason.loggedOut) {
-                deleteSessionFiles(id);
+                reconnectAllowed = false;
+                welcomePending.delete(id);
+                await forceDeleteSessionFromDB(phone);
                 console.log(`🚪 ${id} logged out; session cleared.`);
-            } else {
-                const timer = setTimeout(() => {
-                    reconnectTimers.delete(id);
-                    createSession(id, phone).catch(e =>
-                        console.error(`Reconnect failed for ${id}:`, e.message)
-                    );
-                }, 5000);
-
-                reconnectTimers.set(id, timer);
+                return;
             }
-        }
-    });
 
-    // Group welcome and goodbye.
-    sock.ev.on('group-participants.update', async ev => {
-        try {
-            const wantWelcome =
-                ev.action === 'add' &&
-                groupSettings.get(ev.id, 'welcome', false);
+            if (!reconnectAllowed) return;
 
-            const wantBye =
-                ev.action === 'remove' &&
-                groupSettings.get(ev.id, 'goodbye', false);
+            const timer = setTimeout(() => {
+                reconnectTimers.delete(id);
 
-            if (!wantWelcome && !wantBye) return;
+                if (pendingPairings.has(id)) return;
 
-            const meta = await sock.groupMetadata(ev.id);
-
-            for (const p of ev.participants) {
-                const jid = typeof p === 'string' ? p : (p.id || p.jid);
-                if (!jid) continue;
-
-                const tag = '@' + jid.split('@')[0].split(':')[0];
-
-                const text = wantWelcome
-                    ? `👋 Welcome ${tag} to *${meta.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
-                    : `👋 Goodbye ${tag}. We'll miss you!`;
-
-                await sock.sendMessage(ev.id, {
-                    text,
-                    mentions: [jid]
+                createSession(id, phone).catch(error => {
+                    console.error(`Reconnect failed for ${id}:`, error.message);
                 });
-            }
-        } catch (e) {
-            console.log('Group update failed:', e.message);
+            }, 5000);
+
+            reconnectTimers.set(id, timer);
         }
     });
-
-    const REACT_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '✅', '😮', '🙌'];
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        for (const m of messages) rememberMsg(m);
+        for (const message of messages) rememberMsg(message);
 
         if (type !== 'notify') return;
-
-        // Antidelete.
-        if (settingsStore.get(`${phone}_antidelete`, false)) {
-            for (const m of messages) {
-                const del = m.message?.protocolMessage;
-
-                if (del?.type !== 0 && del?.type !== 'REVOKE') continue;
-
-                const original = msgStore.get(del.key?.id);
-                const meta = msgMeta.get(del.key?.id);
-
-                if (!original || !meta) continue;
-
-                try {
-                    await sock.sendMessage(phone + '@s.whatsapp.net', {
-                        text: `🗑️ *Deleted message*\nFrom: @${meta.sender.split('@')[0]}${meta.isGroup ? ' (group)' : ''}`,
-                        mentions: [meta.sender]
-                    });
-
-                    const originalKey = {
-                        remoteJid: meta.from,
-                        fromMe: false,
-                        id: del.key?.id,
-                        ...(meta.isGroup ? { participant: meta.sender } : {})
-                    };
-
-                    await sock.sendMessage(phone + '@s.whatsapp.net', {
-                        forward: {
-                            key: originalKey,
-                            message: original
-                        }
-                    });
-                } catch (e) {
-                    console.log('Antidelete resend failed:', e.message);
-                }
-            }
-        }
-
-        // Auto-react.
-        if (settingsStore.get(`${phone}_autoreact`, false)) {
-            for (const m of messages) {
-                if (m.key.fromMe || !m.message) continue;
-
-                const emoji = REACT_EMOJIS[
-                    Math.floor(Math.random() * REACT_EMOJIS.length)
-                ];
-
-                sock.sendMessage(m.key.remoteJid, {
-                    react: { text: emoji, key: m.key }
-                }).catch(() => {});
-            }
-        }
 
         for (const msg of messages) {
             try {
                 if (!msg.message) continue;
 
-                const from = msg.key.remoteJid;
-
-                if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) {
-                    continue;
-                }
-
-                if (
-                    settingsStore.get(`${phone}_autoread`, false) &&
-                    !msg.key.fromMe
-                ) {
-                    try {
-                        await sock.readMessages([msg.key]);
-                    } catch (e) {}
-                }
-
                 const fromMe = !!msg.key.fromMe;
+                const from = msg.key.remoteJid;
+                if (!from) continue;
+
                 const isGroup = from.endsWith('@g.us');
-                const myJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+
+                const myJid = sock.user?.id
+                    ? sock.user.id.split(':')[0] + '@s.whatsapp.net'
+                    : '';
 
                 const sender = fromMe
                     ? myJid
                     : (isGroup ? (msg.key.participant || from) : from);
 
-                const m = unwrap(msg.message) || msg.message;
-
                 const text =
-                    m.conversation ||
-                    m.extendedTextMessage?.text ||
-                    m.imageMessage?.caption ||
-                    m.videoMessage?.caption ||
+                    msg.message.conversation ||
+                    msg.message.extendedTextMessage?.text ||
+                    msg.message.imageMessage?.caption ||
+                    msg.message.videoMessage?.caption ||
                     '';
 
                 if (isGroup && !fromMe) {
+                    const { enforceProtection } = require('./utils/protection');
+
                     const actioned = await enforceProtection(
-                        sock, from, sender, msg, text, m
+                        sock,
+                        from,
+                        sender,
+                        msg,
+                        text,
+                        msg.message
                     );
 
                     if (actioned) continue;
@@ -440,7 +381,8 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                 if (!text.startsWith(prefix)) continue;
 
                 const args = text.slice(prefix.length).trim().split(/\s+/);
-                const cmdName = (args.shift() || '').toLowerCase();
+                const cmdName = args.shift()?.toLowerCase();
+
                 if (!cmdName) continue;
 
                 console.log(
@@ -457,16 +399,12 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                 await command.execute(sock, from, args, msg, {
                     commands,
                     sender,
-                    isGroup,
-                    fromMe,
-                    sessionOwner: phone,
-                    pushName: msg.pushName || '',
-                    id
+                    isGroup
                 });
 
                 console.log(`✅ [${id}] ${cmdName} done`);
-            } catch (e) {
-                console.error(`[${id}] Message error:`, e.message);
+            } catch (error) {
+                console.error(`[${id}] Message error:`, error.message);
             }
         }
     });
@@ -474,147 +412,98 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     return sock;
 }
 
-// Pairing API.
-async function startPairing(req, res, mode = 'code') {
+// ================= PAIRING ENDPOINT =================
+
+app.post('/pair', async (req, res) => {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
 
-    if (mode === 'code' && (phone.length < 10 || phone.length > 15)) {
-        return res.status(400).json({ error: 'Invalid phone number' });
+    if (phone.length < 10 || phone.length > 15) {
+        return res.status(400).json({ error: 'Invalid phone number.' });
     }
 
-    if (mode === 'qr' && phone && (phone.length < 10 || phone.length > 15)) {
-        return res.status(400).json({ error: 'Invalid phone number' });
+    if (AUTH_STORE === 'mongo' && mongoose.connection.readyState !== 1) {
+        return res.status(503).json({
+            error: 'Database is not connected. Check MONGO_URI.'
+        });
     }
 
-    const id = mode === 'qr' ? `qr_${Date.now()}` : `user_${phone}`;
+    const id = `user_${phone}`;
 
     try {
         if (pendingPairings.has(id)) {
-            const p = pendingPairings.get(id);
-            clearTimeout(p.timeout);
+            const previous = pendingPairings.get(id);
+            clearTimeout(previous.timeout);
             pendingPairings.delete(id);
-            p.reject(new Error('Superseded pairing request'));
+            previous.reject(new Error('Pairing request replaced.'));
         }
 
         destroySocket(id);
-        await new Promise(r => setTimeout(r, 1500));
-        deleteSessionFiles(id);
 
-        console.log(`⏳ Creating ${mode} session...`);
+        await forceDeleteSessionFromDB(phone);
 
-        const resultPromise = new Promise((resolve, reject) => {
+        console.log(`⏳ Starting pairing for ${phone}...`);
+
+        const codePromise = new Promise((resolve, reject) => {
             const timeout = setTimeout(() => {
+                if (!pendingPairings.has(id)) return;
+
                 pendingPairings.delete(id);
-                reject(new Error('Timed out waiting for WhatsApp. Try again.'));
+                reject(new Error('Pairing timed out. Please try again.'));
             }, 45000);
 
             pendingPairings.set(id, {
                 resolve,
                 reject,
                 phone,
-                timeout,
-                mode
+                timeout
             });
         });
 
-        resultPromise.catch(() => {});
+        // Prevent unhandled rejection if browser request disconnects.
+        codePromise.catch(() => {});
 
-        await createSession(id, phone, mode);
-        const result = await resultPromise;
+        await createSession(id, phone);
 
-        res.json(
-            mode === 'qr'
-                ? { success: true, qr: result }
-                : { success: true, code: result }
-        );
-    } catch (e) {
-        console.error(`❌ Error in /pair (${mode}):`, e.message);
+        const code = await codePromise;
 
-        pendingPairings.delete(id);
+        if (!res.headersSent) {
+            res.json({ success: true, code });
+        }
+    } catch (error) {
+        console.error('❌ /pair error:', error.message);
+
+        const pending = pendingPairings.get(id);
+        if (pending) {
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+        }
+
         destroySocket(id);
 
         if (!res.headersSent) {
-            res.status(500).json({ error: e.message });
+            res.status(500).json({ error: error.message || 'Pairing failed.' });
         }
     }
-}
-
-app.post('/pair', (req, res) => startPairing(req, res, 'code'));
-app.post('/pair/qr', (req, res) => startPairing(req, res, 'qr'));
-
-app.get('/health', (req, res) => res.send('OK'));
-
-function importSessionIds() {
-    const raw = process.env.SESSION_ID;
-    if (!raw) return;
-
-    for (const piece of raw.split(/[\s,]+/).filter(Boolean)) {
-        try {
-            const json = Buffer.from(
-                piece.replace(/^PRIMACY-SPX:~/, ''),
-                'base64'
-            ).toString('utf8');
-
-            const creds = JSON.parse(json);
-            const num = String(creds?.me?.id || '')
-                .split('@')[0]
-                .split(':')[0];
-
-            if (!/^\d{8,}$/.test(num)) {
-                throw new Error('no phone number inside it');
-            }
-
-            const dir = path.join(SESSION_ROOT, `user_${num}`);
-
-            if (!fs.existsSync(path.join(dir, 'creds.json'))) {
-                fs.mkdirSync(dir, { recursive: true });
-                fs.writeFileSync(path.join(dir, 'creds.json'), json);
-                console.log(`🔑 Imported SESSION_ID for ${num}`);
-            }
-        } catch (e) {
-            console.log('⚠️ Could not read SESSION_ID:', e.message);
-        }
-    }
-}
-
-async function restoreSessions() {
-    try {
-        importSessionIds();
-
-        if (!fs.existsSync(SESSION_ROOT)) return;
-
-        for (const dir of fs.readdirSync(SESSION_ROOT)) {
-            const match = dir.match(/^user_(\d{8,})$|^qr_\d+$/);
-            if (!match || sessions.has(dir)) continue;
-
-            const credsPath = path.join(SESSION_ROOT, dir, 'creds.json');
-            let restoredPhone = match[1] || '';
-
-            if (!restoredPhone && fs.existsSync(credsPath)) {
-                try {
-                    restoredPhone = String(
-                        JSON.parse(fs.readFileSync(credsPath, 'utf8'))?.me?.id || ''
-                    ).split('@')[0].split(':')[0];
-                } catch (e) {}
-            }
-
-            console.log(`♻️ Restoring session ${dir}`);
-
-            await createSession(dir, restoredPhone).catch(e =>
-                console.error(`Restore failed for ${dir}:`, e.message)
-            );
-        }
-    } catch (e) {
-        console.error('Restore error:', e.message);
-    }
-}
-
-app.listen(PORT, () => {
-    console.log(chalk.green(figlet.textSync('PRIMACY SPX', { font: 'Standard' })));
-    console.log(chalk.cyan(`🚀 Multi-Session Pairing Site running at port ${PORT}`));
-    console.log('📦 Loaded ' + new Set(commands.values()).size + ' commands');
-    restoreSessions();
 });
 
-process.on('uncaughtException', e => console.error('Uncaught:', e));
-process.on('unhandledRejection', e => console.error('Rejection:', e));
+app.get('/health', (req, res) => {
+    res.json({
+        status: 'ok',
+        sessions: sessions.size,
+        pairing: pendingPairings.size
+    });
+});
+
+app.listen(PORT, () => {
+    console.log(chalk.cyan(figlet.textSync('PRIMACY SPX')));
+    console.log(chalk.cyan(`🚀 Pairing server running on port ${PORT}`));
+    console.log(`📦 Loaded ${commands.size} commands`);
+});
+
+process.on('uncaughtException', error => {
+    console.error('Uncaught exception:', error);
+});
+
+process.on('unhandledRejection', error => {
+    console.error('Unhandled rejection:', error);
+});
