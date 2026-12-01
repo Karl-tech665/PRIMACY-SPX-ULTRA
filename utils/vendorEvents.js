@@ -1,4 +1,8 @@
+"use strict";
+
 const { commands } = require("./commandLoader");
+const settingsStore = require("./settingsStore");
+const config = require("../config/config");
 
 const attachedSockets = new WeakSet();
 
@@ -11,16 +15,18 @@ function getVendorCommands() {
     );
 }
 
-async function invoke(command, handlerName, ...args) {
-    if (typeof command?.[handlerName] !== "function") {
+async function invoke(command, method, ...args) {
+    if (typeof command?.[method] !== "function") {
         return undefined;
     }
 
     try {
-        return await command[handlerName].call(command, ...args);
+        return await command[method].call(command, ...args);
     } catch (error) {
         console.error(
-            `[PRIMACY EVENTS] ${handlerName} failed:`,
+            `[PRIMACY EVENTS] ${method} failed in ${
+                command.name || command.command || "vendor command"
+            }:`,
             error.message
         );
 
@@ -28,224 +34,372 @@ async function invoke(command, handlerName, ...args) {
     }
 }
 
-function getMessageText(msg) {
-    const raw = msg?.message || {};
+function getPhone(sock) {
+    return String(sock?.user?.id || "")
+        .split("@")[0]
+        .split(":")[0];
+}
 
-    const content =
-        raw.ephemeralMessage?.message ||
-        raw.viewOnceMessageV2?.message ||
-        raw.viewOnceMessageV2Extension?.message ||
-        raw.viewOnceMessage?.message ||
-        raw;
+function getPrefix(sock) {
+    const phone = getPhone(sock);
+
+    if (phone) {
+        const saved = settingsStore.get(`${phone}_prefix`, null);
+
+        if (saved) return saved;
+    }
+
+    return config.PREFIX || ".";
+}
+
+function unwrapMessage(message) {
+    if (!message) return {};
 
     return (
-        content.conversation ||
-        content.extendedTextMessage?.text ||
-        content.imageMessage?.caption ||
-        content.videoMessage?.caption ||
-        content.documentMessage?.caption ||
+        message.ephemeralMessage?.message ||
+        message.viewOnceMessageV2Extension?.message ||
+        message.viewOnceMessageV2?.message ||
+        message.viewOnceMessage?.message ||
+        message.documentWithCaptionMessage?.message ||
+        message
+    );
+}
+
+function getMessageText(msg) {
+    const message = unwrapMessage(msg?.message);
+
+    return (
+        message.conversation ||
+        message.extendedTextMessage?.text ||
+        message.imageMessage?.caption ||
+        message.videoMessage?.caption ||
+        message.documentMessage?.caption ||
+        message.buttonsResponseMessage?.selectedButtonId ||
+        message.listResponseMessage?.singleSelectReply?.selectedRowId ||
+        message.templateButtonReplyMessage?.selectedId ||
         ""
     ).trim();
 }
 
 function getSender(msg) {
+    const from = msg?.key?.remoteJid || "";
+
     return (
         msg?.key?.participant ||
-        msg?.key?.remoteJid ||
+        from
+    );
+}
+
+function getParticipantJid(participant) {
+    if (typeof participant === "string") {
+        return participant;
+    }
+
+    return (
+        participant?.id ||
+        participant?.jid ||
+        participant?.lid ||
         ""
     );
 }
 
-async function attachVendorEvents(sock) {
-    if (!sock?.ev || attachedSockets.has(sock)) {
-        return false;
+async function getGroupMetadata(sock, from) {
+    if (!from || !from.endsWith("@g.us")) {
+        return null;
     }
 
-    attachedSockets.add(sock);
+    try {
+        return await sock.groupMetadata(from);
+    } catch (error) {
+        console.error(
+            "[PRIMACY EVENTS] Could not get group metadata:",
+            error.message
+        );
 
-    const vendorCommands = getVendorCommands();
+        return null;
+    }
+}
 
-    if (!vendorCommands.length) {
-        console.log("[PRIMACY EVENTS] No vendor event handlers found.");
-        return false;
+/* ─────────────────────────────────────────────
+   MESSAGE STORAGE
+───────────────────────────────────────────── */
+
+async function storeMessages(vendorCommands, messages) {
+    for (const msg of messages) {
+        if (!msg?.key) continue;
+
+        for (const command of vendorCommands) {
+            await invoke(command, "storeMessage", msg);
+            await invoke(command, "storeStatusMessage", msg);
+        }
+    }
+}
+
+/* ─────────────────────────────────────────────
+   GROUP MESSAGE HANDLERS
+───────────────────────────────────────────── */
+
+async function handleGroupMessage(
+    sock,
+    msg,
+    vendorCommands,
+    groupMetadata,
+    sender,
+    from
+) {
+    const extra = {
+        sock,
+        msg,
+        sender,
+        from,
+        isGroup: true,
+        groupMetadata
+    };
+
+    /*
+     * Cyntron's AntiBot and AntiTagAdmins handlers.
+     *
+     * Actual signatures:
+     * handleMessage(sock, msg, groupMetadata)
+     * handleMessage(sock, msg, groupMetadata, sender, from)
+     */
+
+    for (const command of vendorCommands) {
+        await invoke(
+            command,
+            "handleMessage",
+            sock,
+            msg,
+            groupMetadata,
+            sender,
+            from
+        );
     }
 
-    console.log(
-        `[PRIMACY EVENTS] Connected ${vendorCommands.length} vendor modules.`
-    );
+    /* Anti-forward protection */
 
-    /* ─────────────────────────────────────
-       NEW AND INCOMING MESSAGES
-    ───────────────────────────────────── */
+    let actioned = false;
 
+    for (const command of vendorCommands) {
+        const result = await invoke(
+            command,
+            "handleAntiforward",
+            sock,
+            msg,
+            groupMetadata
+        );
+
+        if (result === true) {
+            actioned = true;
+        }
+    }
+
+    if (actioned) return true;
+
+    /* Anti-spam protection */
+
+    for (const command of vendorCommands) {
+        const result = await invoke(
+            command,
+            "handleAntispam",
+            sock,
+            msg,
+            groupMetadata
+        );
+
+        if (result === true) {
+            actioned = true;
+        }
+    }
+
+    if (actioned) return true;
+
+    /* Anti-view-once */
+
+    for (const command of vendorCommands) {
+        const result = await invoke(
+            command,
+            "handleAntiviewonce",
+            sock,
+            msg
+        );
+
+        if (result === true) {
+            actioned = true;
+        }
+    }
+
+    if (actioned) return true;
+
+    /* Tic-Tac-Toe */
+
+    const text = getMessageText(msg);
+
+    if (text && !text.startsWith(getPrefix(sock))) {
+        for (const command of vendorCommands) {
+            const result = await invoke(
+                command,
+                "handleTicTacToeMove",
+                sock,
+                msg,
+                extra
+            );
+
+            if (result === true) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/* ─────────────────────────────────────────────
+   AUTOMATIC CHATBOT
+───────────────────────────────────────────── */
+
+async function handleAutomaticReplies(
+    sock,
+    msg,
+    vendorCommands
+) {
+    if (msg?.key?.fromMe) return;
+
+    const from = msg?.key?.remoteJid || "";
+
+    if (
+        !from ||
+        from === "status@broadcast" ||
+        from.endsWith("@newsletter")
+    ) {
+        return;
+    }
+
+    const text = getMessageText(msg);
+
+    if (!text) return;
+
+    // Never let the automatic chatbot intercept commands.
+    if (text.startsWith(getPrefix(sock))) return;
+
+    const isGroup = from.endsWith("@g.us");
+    const sender = getSender(msg);
+
+    const extra = {
+        from,
+        sender,
+        isGroup
+    };
+
+    for (const command of vendorCommands) {
+        await invoke(
+            command,
+            "handleAutoReply",
+            sock,
+            msg,
+            extra
+        );
+    }
+}
+
+/* ─────────────────────────────────────────────
+   INCOMING MESSAGE EVENTS
+───────────────────────────────────────────── */
+
+async function attachMessageEvents(sock, vendorCommands) {
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
         if (!Array.isArray(messages)) return;
 
-        // Store messages for anti-delete, anti-edit and status recovery.
-        for (const msg of messages) {
-            for (const command of vendorCommands) {
-                await invoke(command, "storeMessage", msg);
-                await invoke(command, "storeStatusMessage", msg);
-            }
-        }
+        try {
+            // Store incoming messages for anti-delete and anti-edit.
+            await storeMessages(vendorCommands, messages);
 
-        if (type !== "notify") return;
+            if (type !== "notify") return;
 
-        for (const msg of messages) {
-            try {
-                if (!msg?.key || !msg.message) continue;
+            for (const msg of messages) {
+                try {
+                    if (!msg?.key || !msg.message) continue;
 
-                const from = msg.key.remoteJid;
+                    const from = msg.key.remoteJid || "";
 
-                if (!from) continue;
-
-                const isGroup = from.endsWith("@g.us");
-                const isStatus = from === "status@broadcast";
-                const isNewsletter = from.endsWith("@newsletter");
-                const fromMe = Boolean(msg.key.fromMe);
-
-                const sender = getSender(msg);
-
-                // Status replies are processed even though status chats
-                // are excluded from normal command processing.
-                for (const command of vendorCommands) {
-                    await invoke(
-                        command,
-                        "handleStatusReply",
-                        sock,
-                        msg
-                    );
-                }
-
-                if (isStatus || isNewsletter) continue;
-
-                /* Group metadata */
-
-                let groupMetadata = null;
-
-                if (isGroup) {
-                    try {
-                        groupMetadata = await sock.groupMetadata(from);
-                    } catch (error) {
-                        groupMetadata = null;
-                    }
-                }
-
-                /* Anti-forward and anti-spam */
-
-                if (isGroup && !fromMe) {
-                    let actioned = false;
-
-                    for (const command of vendorCommands) {
-                        const forwarded = await invoke(
-                            command,
-                            "handleAntiforward",
-                            sock,
-                            msg,
-                            groupMetadata
-                        );
-
-                        if (forwarded === true) {
-                            actioned = true;
-                        }
-
-                        const spam = await invoke(
-                            command,
-                            "handleAntispam",
-                            sock,
-                            msg,
-                            groupMetadata
-                        );
-
-                        if (spam === true) {
-                            actioned = true;
-                        }
+                    if (
+                        !from ||
+                        from === "status@broadcast" ||
+                        from.endsWith("@newsletter")
+                    ) {
+                        continue;
                     }
 
-                    if (actioned) continue;
-                }
+                    const sender = getSender(msg);
+                    const isGroup = from.endsWith("@g.us");
 
-                /* Anti-view-once */
-
-                if (isGroup && !fromMe) {
-                    let revealed = false;
-
+                    // Status-saving reply handler.
                     for (const command of vendorCommands) {
-                        const result = await invoke(
+                        await invoke(
                             command,
-                            "handleAntiviewonce",
+                            "handleStatusReply",
                             sock,
                             msg
                         );
-
-                        if (result === true) {
-                            revealed = true;
-                        }
                     }
 
-                    if (revealed) continue;
-                }
+                    if (msg.key.fromMe) continue;
 
-                /* Tic-Tac-Toe moves */
-
-                const text = getMessageText(msg);
-
-                if (
-                    !fromMe &&
-                    text &&
-                    !text.startsWith(".")
-                ) {
-                    for (const command of vendorCommands) {
-                        const handled = await invoke(
-                            command,
-                            "handleTicTacToeMove",
+                    if (isGroup) {
+                        const metadata = await getGroupMetadata(
                             sock,
-                            msg,
-                            {
-                                from,
-                                sender,
-                                isGroup
-                            }
+                            from
                         );
 
-                        if (handled === true) break;
+                        const actioned = await handleGroupMessage(
+                            sock,
+                            msg,
+                            vendorCommands,
+                            metadata,
+                            sender,
+                            from
+                        );
+
+                        if (actioned) continue;
+                    } else {
+                        // Private-message chatbot handling.
+                        await handleAutomaticReplies(
+                            sock,
+                            msg,
+                            vendorCommands
+                        );
+
+                        continue;
                     }
+
+                    // Group automatic chatbot replies.
+                    await handleAutomaticReplies(
+                        sock,
+                        msg,
+                        vendorCommands
+                    );
+
+                } catch (error) {
+                    console.error(
+                        "[PRIMACY EVENTS] Incoming message error:",
+                        error.message
+                    );
                 }
-
-                /* Automatic AI chatbot replies */
-
-                if (!fromMe) {
-                    const prefix = process.env.PREFIX || ".";
-
-                    if (!text.startsWith(prefix)) {
-                        for (const command of vendorCommands) {
-                            await invoke(
-                                command,
-                                "handleAutoReply",
-                                sock,
-                                msg,
-                                {
-                                    from,
-                                    sender,
-                                    isGroup
-                                }
-                            );
-                        }
-                    }
-                }
-            } catch (error) {
-                console.error(
-                    "[PRIMACY EVENTS] Message event error:",
-                    error.message
-                );
             }
+        } catch (error) {
+            console.error(
+                "[PRIMACY EVENTS] Message event error:",
+                error.message
+            );
         }
     });
+}
 
-    /* ─────────────────────────────────────
-       MESSAGE EDITS AND DELETIONS
-    ───────────────────────────────────── */
+/* ─────────────────────────────────────────────
+   MESSAGE UPDATE EVENTS
+───────────────────────────────────────────── */
 
+function attachMessageUpdateEvents(sock, vendorCommands) {
     sock.ev.on("messages.update", async updates => {
         if (!Array.isArray(updates)) return;
 
@@ -272,32 +426,43 @@ async function attachVendorEvents(sock) {
             );
         }
     });
+}
 
-    /* ─────────────────────────────────────
-       GROUP ADMIN PROMOTIONS AND DEMOTIONS
-    ───────────────────────────────────── */
+/* ─────────────────────────────────────────────
+   GROUP PARTICIPANT EVENTS
+───────────────────────────────────────────── */
 
+function attachGroupEvents(sock, vendorCommands) {
     sock.ev.on("group-participants.update", async event => {
         if (!event?.id || !Array.isArray(event.participants)) {
             return;
         }
 
+        const groupId = event.id;
         const actor = event.author || null;
 
         for (const participant of event.participants) {
-            const target = typeof participant === "string"
-                ? participant
-                : participant?.id || participant?.jid;
+            const target = getParticipantJid(participant);
 
             if (!target) continue;
 
             for (const command of vendorCommands) {
+                if (event.action === "add") {
+                    await invoke(
+                        command,
+                        "handleGroupJoin",
+                        sock,
+                        groupId,
+                        target
+                    );
+                }
+
                 if (event.action === "promote") {
                     await invoke(
                         command,
                         "handlePromote",
                         sock,
-                        event.id,
+                        groupId,
                         actor,
                         target
                     );
@@ -308,7 +473,7 @@ async function attachVendorEvents(sock) {
                         command,
                         "handleDemote",
                         sock,
-                        event.id,
+                        groupId,
                         actor,
                         target
                     );
@@ -316,6 +481,36 @@ async function attachVendorEvents(sock) {
             }
         }
     });
+}
+
+/* ─────────────────────────────────────────────
+   ATTACH ALL VENDOR EVENTS
+───────────────────────────────────────────── */
+
+function attachVendorEvents(sock) {
+    if (!sock?.ev || attachedSockets.has(sock)) {
+        return false;
+    }
+
+    attachedSockets.add(sock);
+
+    const vendorCommands = getVendorCommands();
+
+    if (!vendorCommands.length) {
+        console.warn(
+            "[PRIMACY EVENTS] No adapted vendor commands found."
+        );
+
+        return false;
+    }
+
+    attachMessageEvents(sock, vendorCommands);
+    attachMessageUpdateEvents(sock, vendorCommands);
+    attachGroupEvents(sock, vendorCommands);
+
+    console.log(
+        `[PRIMACY EVENTS] Event handlers attached for ${vendorCommands.length} vendor commands.`
+    );
 
     return true;
 }
