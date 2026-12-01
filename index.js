@@ -2,6 +2,7 @@
 globalThis.crypto = require('node:crypto').webcrypto;
 
 const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+
 for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
     const original = console[level].bind(console);
     console[level] = (...args) => {
@@ -11,17 +12,18 @@ for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
 }
 
 require('dotenv').config();
+
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
 const figlet = require('figlet');
 const chalk = require('chalk');
 const pino = require('pino');
+
 const {
     default: makeWASocket,
     useMultiFileAuthState,
-    DisconnectReason,
-    proto
+    DisconnectReason
 } = require('@whiskeysockets/baileys');
 
 const config = require('./config/config');
@@ -37,6 +39,7 @@ const quotes = require('./autobioQuotes.json');
 
 const logger = pino({ level: 'silent' });
 const commands = loadCommands(path.join(__dirname, 'commands'));
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -53,7 +56,10 @@ const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'session');
 
 function deleteSessionFiles(id) {
     try {
-        fs.rmSync(path.join(SESSION_ROOT, id), { recursive: true, force: true });
+        fs.rmSync(path.join(SESSION_ROOT, id), {
+            recursive: true,
+            force: true
+        });
     } catch (e) {}
 }
 
@@ -69,31 +75,18 @@ function destroySocket(id) {
     }
 
     const old = sessions.get(id);
+
     if (old) {
+        old.__closing = true;
         stopTimers(old);
+
         try {
             old.ev.removeAllListeners();
             old.end(undefined);
         } catch (e) {}
+
         sessions.delete(id);
     }
-}
-
-function getWaVersion() {
-    if (!process.env.WA_VERSION) return undefined;
-
-    const v = process.env.WA_VERSION
-        .split(/[.,]/)
-        .map(n => parseInt(n, 10))
-        .filter(n => !isNaN(n));
-
-    if (v.length === 3) {
-        console.log(`🌐 Using WA_VERSION override ${v.join('.')}`);
-        return v;
-    }
-
-    console.log('⚠️ WA_VERSION is not in the form 2.3000.1055177075, ignoring it.');
-    return undefined;
 }
 
 async function createSession(id, initialPhone, pairingMode = 'code') {
@@ -104,40 +97,41 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     );
 
     if (!phone && state.creds.me?.id) {
-        phone = String(state.creds.me.id).split('@')[0].split(':')[0];
+        phone = String(state.creds.me.id)
+            .split('@')[0]
+            .split(':')[0];
     }
 
-    const version = getWaVersion();
     const msgStore = new Map();
     const msgMeta = new Map();
 
     const rememberMsg = (m) => {
-        if (m?.key?.id && m.message) {
-            msgStore.set(m.key.id, m.message);
+        if (!m?.key?.id || !m.message) return;
 
-            if (msgStore.size > 500) {
-                msgStore.delete(msgStore.keys().next().value);
-            }
+        msgStore.set(m.key.id, m.message);
 
-            if (!m.key.fromMe) {
-                const from = m.key.remoteJid;
-                const isGroup = !!from && from.endsWith('@g.us');
+        if (msgStore.size > 500) {
+            msgStore.delete(msgStore.keys().next().value);
+        }
 
-                msgMeta.set(m.key.id, {
-                    sender: isGroup ? (m.key.participant || from) : from,
-                    from,
-                    isGroup
-                });
+        if (!m.key.fromMe) {
+            const from = m.key.remoteJid;
+            const isGroup = !!from && from.endsWith('@g.us');
 
-                if (msgMeta.size > 500) {
-                    msgMeta.delete(msgMeta.keys().next().value);
-                }
+            msgMeta.set(m.key.id, {
+                sender: isGroup ? (m.key.participant || from) : from,
+                from,
+                isGroup
+            });
+
+            if (msgMeta.size > 500) {
+                msgMeta.delete(msgMeta.keys().next().value);
             }
         }
     };
 
+    // Matches the working pairing file: no WA_VERSION override.
     const sock = makeWASocket({
-        ...(version ? { version } : {}),
         auth: state,
         logger,
         browser: ['Ubuntu', 'Chrome', '20.0.04'],
@@ -148,6 +142,8 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
     sock.__timers = [];
     sock.__pairCodeRequested = false;
+    sock.__closing = false;
+
     sessions.set(id, sock);
     sock.ev.on('creds.update', saveCreds);
 
@@ -171,20 +167,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
         const pending = pendingPairings.get(id);
 
         try {
-            // Allow the WhatsApp connection to initialize before requesting code.
-            await new Promise(resolve => setTimeout(resolve, 5000));
-
-            // The socket may have closed or been replaced during the delay.
-            if (
-                sessions.get(id) !== sock ||
-                !pendingPairings.has(id) ||
-                sock.__closing
-            ) {
-                codeRequested = false;
-                sock.__pairCodeRequested = false;
-                return;
-            }
-
+            // Same short delay as the known working pairing script.
             const code = await sock.requestPairingCode(pending.phone);
 
             console.log(`🔑 Pairing code generated for ${pending.phone}`);
@@ -209,6 +192,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             console.log(`🔄 [${id}] ${connection}`);
         }
 
+        // QR pairing support.
         if (qr && pairingMode === 'qr') {
             const pending = pendingPairings.get(id);
 
@@ -220,14 +204,21 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             }
         }
 
-        // Pair code: request once, with a delay, on the initial connection.
+        // Pairing code request: 3 seconds after connecting.
         if (pairingMode === 'code' && connection === 'connecting') {
-            requestCode();
+            setTimeout(requestCode, 3000);
+        }
+
+        // QR event fallback for code pairing, as in the working script.
+        if (qr && pairingMode === 'code') {
+            setTimeout(requestCode, 1500);
         }
 
         if (connection === 'open') {
             if (sock.user?.id) {
-                phone = String(sock.user.id).split('@')[0].split(':')[0];
+                phone = String(sock.user.id)
+                    .split('@')[0]
+                    .split(':')[0];
             }
 
             console.log(`✅ ${id} connected as ${sock.user.id}`);
@@ -286,15 +277,9 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             );
 
             sessions.delete(id);
-            // Fail any pending pairing request immediately if this socket closes.
-            const pending = pendingPairings.get(id);
-            if (pending) {
-                clearTimeout(pending.timeout);
-                pendingPairings.delete(id);
-                pending.reject(
-                    new Error(`WhatsApp connection closed (code ${statusCode})`)
-                );
-            }
+
+            // Do not immediately reject a pending pairing request on a transient
+            // disconnect. The working script waits for its pairing request result.
 
             if (statusCode === DisconnectReason.loggedOut) {
                 deleteSessionFiles(id);
@@ -302,23 +287,26 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             } else {
                 const t = setTimeout(() => {
                     reconnectTimers.delete(id);
-                    createSession(id, phone).catch(
+                    createSession(id, phone, pairingMode).catch(
                         e => console.error(`Reconnect failed for ${id}:`, e.message)
                     );
-                }, 5000);
+                }, 3000);
 
                 reconnectTimers.set(id, t);
             }
         }
     });
 
+    // Welcome / goodbye group messages.
     sock.ev.on('group-participants.update', async (ev) => {
         try {
             const wantWelcome =
-                ev.action === 'add' && groupSettings.get(ev.id, 'welcome', false);
+                ev.action === 'add' &&
+                groupSettings.get(ev.id, 'welcome', false);
 
             const wantBye =
-                ev.action === 'remove' && groupSettings.get(ev.id, 'goodbye', false);
+                ev.action === 'remove' &&
+                groupSettings.get(ev.id, 'goodbye', false);
 
             if (!wantWelcome && !wantBye) return;
 
@@ -351,6 +339,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
         if (type !== 'notify') return;
 
+        // Anti-delete handling.
         if (settingsStore.get(`${phone}_antidelete`, false)) {
             for (const m of messages) {
                 const del = m.message?.protocolMessage;
@@ -387,6 +376,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             }
         }
 
+        // Auto-react.
         if (settingsStore.get(`${phone}_autoreact`, false)) {
             for (const m of messages) {
                 if (m.key.fromMe || !m.message) continue;
@@ -416,6 +406,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                     from.endsWith('@newsletter')
                 ) continue;
 
+                // Auto-read.
                 if (
                     settingsStore.get(`${phone}_autoread`, false) &&
                     !msg.key.fromMe
@@ -490,6 +481,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
     return sock;
 }
+
 async function startPairing(req, res, mode = 'code') {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
 
@@ -573,6 +565,7 @@ function importSessionIds() {
             ).toString('utf8');
 
             const creds = JSON.parse(json);
+
             const num = String(creds?.me?.id || '')
                 .split('@')[0]
                 .split(':')[0];
@@ -612,13 +605,17 @@ async function restoreSessions() {
                 try {
                     restoredPhone = String(
                         JSON.parse(fs.readFileSync(credsPath, 'utf8'))?.me?.id || ''
-                    ).split('@')[0].split(':')[0];
+                    )
+                    .split('@')[0]
+                    .split(':')[0];
                 } catch (e) {}
             }
 
+            const restoredMode = dir.startsWith('qr_') ? 'qr' : 'code';
+
             console.log(`♻️ Restoring session ${dir}`);
 
-            await createSession(dir, restoredPhone).catch(
+            await createSession(dir, restoredPhone, restoredMode).catch(
                 e => console.error(`Restore failed for ${dir}:`, e.message)
             );
         }
