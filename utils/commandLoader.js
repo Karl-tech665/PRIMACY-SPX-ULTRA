@@ -19,6 +19,15 @@ const CATEGORY_LABELS = {
     menu: "MENU"
 };
 
+function normalizeNames(cmd) {
+    return [
+        cmd.name,
+        ...(Array.isArray(cmd.aliases) ? cmd.aliases : [])
+    ]
+        .map(name => String(name).toLowerCase().trim())
+        .filter(Boolean);
+}
+
 function withModeCheck(cmd) {
     if (cmd.__modeChecked) return;
 
@@ -31,21 +40,15 @@ function withModeCheck(cmd) {
             "public"
         );
 
-        if (mode === "private" && !isOwner(extra.sender, extra)) {
+        if (
+            mode === "private" &&
+            !isOwner(extra.sender, extra)
+        ) {
             return;
         }
 
         return original.call(this, sock, from, args, msg, extra);
     };
-}
-
-function normalizeNames(cmd) {
-    return [
-        cmd.name,
-        ...(Array.isArray(cmd.aliases) ? cmd.aliases : [])
-    ]
-        .map(name => String(name).toLowerCase().trim())
-        .filter(Boolean);
 }
 
 function loadRootCommands(commandsPath) {
@@ -101,20 +104,28 @@ function loadVendorCommands(commands, vendorRoot) {
 
     if (!fs.existsSync(vendorCommandsPath)) {
         console.log("⚠️ Vendor commands directory not found.");
-        return 0;
+        return;
     }
 
-    // Cyntron modules use these global paths when loading their own utilities.
-    global.__ROOT__ = vendorRoot;
-    global.__CORE__ = vendorRoot;
+    const vendorConfigPath = path.join(vendorRoot, "config.js");
+    const vendorDatabasePath = path.join(vendorRoot, "database.js");
 
-    // Keep vendor configuration aligned with PRIMACY's active prefix.
+    let vendorConfig;
+    let vendorDatabase;
+
     try {
-        const rootConfig = require("../config/config");
-        const vendorConfig = require(path.join(vendorRoot, "config.js"));
-        vendorConfig.prefix = rootConfig.PREFIX || vendorConfig.prefix || ".";
+        vendorConfig = require(vendorConfigPath);
+        vendorConfig.prefix = require("../config/config").PREFIX || ".";
     } catch (error) {
-        console.warn("⚠️ Vendor config initialization:", error.message);
+        console.error("❌ Vendor config failed:", error.message);
+        return;
+    }
+
+    try {
+        vendorDatabase = require(vendorDatabasePath);
+    } catch (error) {
+        console.error("⚠️ Vendor database unavailable:", error.message);
+        vendorDatabase = {};
     }
 
     let loaded = 0;
@@ -133,7 +144,9 @@ function loadVendorCommands(commands, vendorRoot) {
                 continue;
             }
 
-            if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+            if (!entry.isFile() || !entry.name.endsWith(".js")) {
+                continue;
+            }
 
             try {
                 delete require.cache[require.resolve(fullPath)];
@@ -148,9 +161,11 @@ function loadVendorCommands(commands, vendorRoot) {
                     }
 
                     const names = normalizeNames(cmd);
-                    const availableNames = names.filter(name => !commands.has(name));
+                    const availableNames = names.filter(
+                        name => !commands.has(name)
+                    );
 
-                    // PRIMACY commands always win name/alias collisions.
+                    // Existing PRIMACY commands take priority.
                     if (!availableNames.length) {
                         skipped++;
                         continue;
@@ -164,38 +179,86 @@ function loadVendorCommands(commands, vendorRoot) {
                         category: cmd.category || path.basename(path.dirname(fullPath)),
                         description: cmd.description || "",
                         usage: cmd.usage || "",
-                        ownerOnly: !!cmd.ownerOnly,
                         execute: async (sock, from, args, msg, extra = {}) => {
                             const sender = extra.sender || "";
-                            const group = String(from || "").endsWith("@g.us");
+                            const isGroup = String(from || "").endsWith("@g.us");
 
-                            const reply = async (text, options = {}) => {
+                            const reply = async (content, options = {}) => {
                                 return sock.sendMessage(
                                     from,
-                                    { text: String(text), ...options },
+                                    {
+                                        text: String(content),
+                                        ...options
+                                    },
                                     { quoted: msg }
                                 );
                             };
 
-                            const vendorExtra = {
-                                ...extra,
-                                commands,
-                                sender,
-                                from,
-                                isGroup: group,
-                                isOwner: isOwner(sender, extra),
-                                isAdmin: group ? await isAdmin(sock, from, sender) : false,
-                                isBotAdmin: group ? await isBotAdmin(sock, from) : false,
-                                prefix: require("../config/config").PREFIX || ".",
-                                reply,
-                                config: require(path.join(vendorRoot, "config.js"))
+                            const react = async (emoji) => {
+                                try {
+                                    await sock.sendMessage(from, {
+                                        react: {
+                                            text: emoji,
+                                            key: msg.key
+                                        }
+                                    });
+                                } catch (error) {}
                             };
 
-                            if (cmd.ownerOnly && !vendorExtra.isOwner) {
-                                return reply("⛔ This command is restricted to the bot owner.");
+                            let groupMetadata = null;
+                            let senderIsAdmin = false;
+                            let botIsAdmin = false;
+
+                            if (isGroup) {
+                                try {
+                                    groupMetadata = await sock.groupMetadata(from);
+                                    senderIsAdmin = await isAdmin(sock, from, sender);
+                                    botIsAdmin = await isBotAdmin(sock, from);
+                                } catch (error) {}
                             }
 
-                            return vendorExecute.call(cmd, sock, msg, args, vendorExtra);
+                            const vendorExtra = {
+                                ...extra,
+                                sock,
+                                from,
+                                sender,
+                                isGroup,
+                                isOwner: isOwner(sender, extra),
+                                isAdmin: senderIsAdmin,
+                                isBotAdmin: botIsAdmin,
+                                groupMetadata,
+                                prefix: vendorConfig.prefix,
+                                config: vendorConfig,
+                                database: vendorDatabase,
+                                reply,
+                                react,
+                                commands,
+                                getCommandCount: () => new Set(commands.values()).size
+                            };
+
+                            if (cmd.groupOnly && !isGroup) {
+                                return reply("❌ This command can only be used in groups.");
+                            }
+
+                            if (cmd.adminOnly && !senderIsAdmin) {
+                                return reply("❌ This command is only for group admins.");
+                            }
+
+                            if (cmd.botAdminNeeded && !botIsAdmin) {
+                                return reply("❌ I need to be a group admin to do that.");
+                            }
+
+                            if (cmd.ownerOnly && !vendorExtra.isOwner) {
+                                return reply("❌ This command is restricted to the bot owner.");
+                            }
+
+                            return vendorExecute.call(
+                                cmd,
+                                sock,
+                                msg,
+                                args,
+                                vendorExtra
+                            );
                         }
                     };
 
@@ -220,10 +283,8 @@ function loadVendorCommands(commands, vendorRoot) {
     walk(vendorCommandsPath);
 
     console.log(
-        `🧩 Vendor integration: ${loaded} loaded, ${skipped} skipped, ${failed} files failed.`
+        `🧩 Vendor commands: ${loaded} loaded, ${skipped} skipped, ${failed} failed.`
     );
-
-    return loaded;
 }
 
 function loadCommands(commandsPath) {
@@ -240,7 +301,7 @@ function loadCommands(commandsPath) {
     const uniqueCommands = new Set(commands.values());
 
     console.log(
-        `✅ Total loaded: ${uniqueCommands.size} commands (${commands.size} names including aliases).`
+        `✅ Total commands: ${uniqueCommands.size} loaded (${commands.size} names including aliases).`
     );
 
     return commands;
