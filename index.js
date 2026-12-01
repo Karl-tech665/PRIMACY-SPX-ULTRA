@@ -1,3 +1,4 @@
+
 globalThis.crypto = require('node:crypto').webcrypto;
 
 const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
@@ -16,7 +17,12 @@ const express = require('express');
 const figlet = require('figlet');
 const chalk = require('chalk');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, proto } = require('@whiskeysockets/baileys');
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason,
+    proto
+} = require('@whiskeysockets/baileys');
 
 const config = require('./config/config');
 const { loadCommands } = require('./utils/commandLoader');
@@ -35,11 +41,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
-
-// Serve the website
 app.use(express.static(path.join(__dirname, 'public')));
-
-// Serve repository assets
 app.use('/assets', express.static(path.join(__dirname, 'assets')));
 
 const sessions = new Map();
@@ -106,7 +108,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     }
 
     const version = getWaVersion();
-
     const msgStore = new Map();
     const msgMeta = new Map();
 
@@ -146,10 +147,10 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     });
 
     sock.__timers = [];
+    sock.__pairCodeRequested = false;
     sessions.set(id, sock);
     sock.ev.on('creds.update', saveCreds);
 
-    // Attach Cyntron's event-based features to this WhatsApp session.
     attachVendorEvents(sock);
 
     let codeRequested = false;
@@ -157,15 +158,33 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     const requestCode = async () => {
         if (
             codeRequested ||
+            sock.__pairCodeRequested ||
             pairingMode === 'qr' ||
             state.creds.registered ||
-            !pendingPairings.has(id)
+            !pendingPairings.has(id) ||
+            sessions.get(id) !== sock
         ) return;
 
         codeRequested = true;
+        sock.__pairCodeRequested = true;
+
         const pending = pendingPairings.get(id);
 
         try {
+            // Allow the WhatsApp connection to initialize before requesting code.
+            await new Promise(resolve => setTimeout(resolve, 5000));
+
+            // The socket may have closed or been replaced during the delay.
+            if (
+                sessions.get(id) !== sock ||
+                !pendingPairings.has(id) ||
+                sock.__closing
+            ) {
+                codeRequested = false;
+                sock.__pairCodeRequested = false;
+                return;
+            }
+
             const code = await sock.requestPairingCode(pending.phone);
 
             console.log(`🔑 Pairing code generated for ${pending.phone}`);
@@ -176,6 +195,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             pending.resolve(code);
         } catch (e) {
             console.error('❌ Failed to generate code:', e.message);
+
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
             pending.reject(e);
@@ -200,14 +220,9 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             }
         }
 
-        if (pairingMode === 'code') {
-            if (connection === 'connecting') {
-                setTimeout(requestCode, 3000);
-            }
-
-            if (qr) {
-                setTimeout(requestCode, 1500);
-            }
+        // Pair code: request once, with a delay, on the initial connection.
+        if (pairingMode === 'code' && connection === 'connecting') {
+            requestCode();
         }
 
         if (connection === 'open') {
@@ -246,7 +261,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                     }
 
                     try {
-                        await new Promise(r => setTimeout(r, 3000));
+                        await new Promise(resolve => setTimeout(resolve, 3000));
                         await sendSessionId(sock, phone, state.creds);
                     } catch (e) {
                         console.error('Session ID message failed:', e.message);
@@ -261,6 +276,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
         if (connection === 'close') {
             if (sessions.get(id) !== sock) return;
 
+            sock.__closing = true;
             stopTimers(sock);
 
             const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -270,6 +286,15 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             );
 
             sessions.delete(id);
+            // Fail any pending pairing request immediately if this socket closes.
+            const pending = pendingPairings.get(id);
+            if (pending) {
+                clearTimeout(pending.timeout);
+                pendingPairings.delete(id);
+                pending.reject(
+                    new Error(`WhatsApp connection closed (code ${statusCode})`)
+                );
+            }
 
             if (statusCode === DisconnectReason.loggedOut) {
                 deleteSessionFiles(id);
@@ -280,7 +305,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                     createSession(id, phone).catch(
                         e => console.error(`Reconnect failed for ${id}:`, e.message)
                     );
-                }, 3000);
+                }, 5000);
 
                 reconnectTimers.set(id, t);
             }
@@ -465,8 +490,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
     return sock;
 }
-
-// ─── PAIRING API ───
 async function startPairing(req, res, mode = 'code') {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
 
@@ -490,7 +513,7 @@ async function startPairing(req, res, mode = 'code') {
 
         destroySocket(id);
 
-        await new Promise(r => setTimeout(r, 1500));
+        await new Promise(resolve => setTimeout(resolve, 1500));
         deleteSessionFiles(id);
 
         console.log(`⏳ Creating ${mode} session...`);
