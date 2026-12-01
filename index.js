@@ -1,4 +1,3 @@
-
 globalThis.crypto = require('node:crypto').webcrypto;
 
 const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
@@ -77,16 +76,30 @@ function destroySocket(id) {
     const old = sessions.get(id);
 
     if (old) {
-        old.__closing = true;
         stopTimers(old);
-
         try {
             old.ev.removeAllListeners();
             old.end(undefined);
         } catch (e) {}
-
         sessions.delete(id);
     }
+}
+
+function getWaVersion() {
+    if (!process.env.WA_VERSION) return undefined;
+
+    const v = process.env.WA_VERSION
+        .split(/[.,]/)
+        .map(n => parseInt(n, 10))
+        .filter(n => !isNaN(n));
+
+    if (v.length === 3) {
+        console.log(`🌐 Using WA_VERSION override ${v.join('.')}`);
+        return v;
+    }
+
+    console.log('⚠️ Invalid WA_VERSION format. Ignoring it.');
+    return undefined;
 }
 
 async function createSession(id, initialPhone, pairingMode = 'code') {
@@ -102,10 +115,11 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             .split(':')[0];
     }
 
+    const version = getWaVersion();
     const msgStore = new Map();
     const msgMeta = new Map();
 
-    const rememberMsg = (m) => {
+    function rememberMsg(m) {
         if (!m?.key?.id || !m.message) return;
 
         msgStore.set(m.key.id, m.message);
@@ -128,46 +142,42 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                 msgMeta.delete(msgMeta.keys().next().value);
             }
         }
-    };
+    }
 
-    // Matches the working pairing file: no WA_VERSION override.
+    // Socket configuration based on your mini-bot that paired successfully.
     const sock = makeWASocket({
+        ...(version ? { version } : {}),
         auth: state,
         logger,
         browser: ['Ubuntu', 'Chrome', '20.0.04'],
         connectTimeoutMs: 60000,
         printQRInTerminal: false,
-        getMessage: async (key) => msgStore.get(key.id)
+        getMessage: async key => msgStore.get(key.id)
     });
 
     sock.__timers = [];
-    sock.__pairCodeRequested = false;
-    sock.__closing = false;
-
     sessions.set(id, sock);
+
     sock.ev.on('creds.update', saveCreds);
 
+    // Attach vendor event handlers to this session.
     attachVendorEvents(sock);
 
     let codeRequested = false;
 
-    const requestCode = async () => {
+    async function requestCode() {
         if (
             codeRequested ||
-            sock.__pairCodeRequested ||
             pairingMode === 'qr' ||
             state.creds.registered ||
-            !pendingPairings.has(id) ||
-            sessions.get(id) !== sock
+            !pendingPairings.has(id)
         ) return;
 
         codeRequested = true;
-        sock.__pairCodeRequested = true;
 
         const pending = pendingPairings.get(id);
 
         try {
-            // Same short delay as the known working pairing script.
             const code = await sock.requestPairingCode(pending.phone);
 
             console.log(`🔑 Pairing code generated for ${pending.phone}`);
@@ -177,22 +187,22 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             pendingPairings.delete(id);
             pending.resolve(code);
         } catch (e) {
-            console.error('❌ Failed to generate code:', e.message);
+            console.error('❌ Pairing code failed:', e.message);
 
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
             pending.reject(e);
         }
-    };
+    }
 
-    sock.ev.on('connection.update', async (update) => {
+    sock.ev.on('connection.update', async update => {
         const { connection, qr, lastDisconnect } = update;
 
         if (connection) {
             console.log(`🔄 [${id}] ${connection}`);
         }
 
-        // QR pairing support.
+        // QR pairing endpoint.
         if (qr && pairingMode === 'qr') {
             const pending = pendingPairings.get(id);
 
@@ -204,14 +214,9 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
             }
         }
 
-        // Pairing code request: 3 seconds after connecting.
+        // Mini-bot pairing sequence: connecting -> wait 3 seconds -> request code.
         if (pairingMode === 'code' && connection === 'connecting') {
             setTimeout(requestCode, 3000);
-        }
-
-        // QR event fallback for code pairing, as in the working script.
-        if (qr && pairingMode === 'code') {
-            setTimeout(requestCode, 1500);
         }
 
         if (connection === 'open') {
@@ -248,14 +253,14 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                     try {
                         await sendWelcome(sock, phone, commands);
                     } catch (e) {
-                        console.error('Welcome message failed:', e.message);
+                        console.error('Welcome failed:', e.message);
                     }
 
                     try {
-                        await new Promise(resolve => setTimeout(resolve, 3000));
+                        await new Promise(r => setTimeout(r, 3000));
                         await sendSessionId(sock, phone, state.creds);
                     } catch (e) {
-                        console.error('Session ID message failed:', e.message);
+                        console.error('Session ID failed:', e.message);
                     }
 
                     autoJoinGroups(sock, phone).catch(() => {});
@@ -267,7 +272,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
         if (connection === 'close') {
             if (sessions.get(id) !== sock) return;
 
-            sock.__closing = true;
             stopTimers(sock);
 
             const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -278,27 +282,24 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
             sessions.delete(id);
 
-            // Do not immediately reject a pending pairing request on a transient
-            // disconnect. The working script waits for its pairing request result.
-
             if (statusCode === DisconnectReason.loggedOut) {
                 deleteSessionFiles(id);
-                console.log(`🚪 ${id} logged out — cleared, ready to re-pair.`);
+                console.log(`🚪 ${id} logged out; session cleared.`);
             } else {
-                const t = setTimeout(() => {
+                const timer = setTimeout(() => {
                     reconnectTimers.delete(id);
-                    createSession(id, phone, pairingMode).catch(
-                        e => console.error(`Reconnect failed for ${id}:`, e.message)
+                    createSession(id, phone).catch(e =>
+                        console.error(`Reconnect failed for ${id}:`, e.message)
                     );
-                }, 3000);
+                }, 5000);
 
-                reconnectTimers.set(id, t);
+                reconnectTimers.set(id, timer);
             }
         }
     });
 
-    // Welcome / goodbye group messages.
-    sock.ev.on('group-participants.update', async (ev) => {
+    // Group welcome and goodbye.
+    sock.ev.on('group-participants.update', async ev => {
         try {
             const wantWelcome =
                 ev.action === 'add' &&
@@ -339,7 +340,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
         if (type !== 'notify') return;
 
-        // Anti-delete handling.
+        // Antidelete.
         if (settingsStore.get(`${phone}_antidelete`, false)) {
             for (const m of messages) {
                 const del = m.message?.protocolMessage;
@@ -386,10 +387,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                 ];
 
                 sock.sendMessage(m.key.remoteJid, {
-                    react: {
-                        text: emoji,
-                        key: m.key
-                    }
+                    react: { text: emoji, key: m.key }
                 }).catch(() => {});
             }
         }
@@ -400,13 +398,10 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
                 const from = msg.key.remoteJid;
 
-                if (
-                    !from ||
-                    from === 'status@broadcast' ||
-                    from.endsWith('@newsletter')
-                ) continue;
+                if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) {
+                    continue;
+                }
 
-                // Auto-read.
                 if (
                     settingsStore.get(`${phone}_autoread`, false) &&
                     !msg.key.fromMe
@@ -418,7 +413,6 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
 
                 const fromMe = !!msg.key.fromMe;
                 const isGroup = from.endsWith('@g.us');
-
                 const myJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
 
                 const sender = fromMe
@@ -443,12 +437,10 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
                 }
 
                 const prefix = config.PREFIX;
-
                 if (!text.startsWith(prefix)) continue;
 
                 const args = text.slice(prefix.length).trim().split(/\s+/);
                 const cmdName = (args.shift() || '').toLowerCase();
-
                 if (!cmdName) continue;
 
                 console.log(
@@ -482,6 +474,7 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     return sock;
 }
 
+// Pairing API.
 async function startPairing(req, res, mode = 'code') {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
 
@@ -500,12 +493,11 @@ async function startPairing(req, res, mode = 'code') {
             const p = pendingPairings.get(id);
             clearTimeout(p.timeout);
             pendingPairings.delete(id);
-            p.reject(new Error('Superseded by a new pairing request'));
+            p.reject(new Error('Superseded pairing request'));
         }
 
         destroySocket(id);
-
-        await new Promise(resolve => setTimeout(resolve, 1500));
+        await new Promise(r => setTimeout(r, 1500));
         deleteSessionFiles(id);
 
         console.log(`⏳ Creating ${mode} session...`);
@@ -528,7 +520,6 @@ async function startPairing(req, res, mode = 'code') {
         resultPromise.catch(() => {});
 
         await createSession(id, phone, mode);
-
         const result = await resultPromise;
 
         res.json(
@@ -565,7 +556,6 @@ function importSessionIds() {
             ).toString('utf8');
 
             const creds = JSON.parse(json);
-
             const num = String(creds?.me?.id || '')
                 .split('@')[0]
                 .split(':')[0];
@@ -595,7 +585,6 @@ async function restoreSessions() {
 
         for (const dir of fs.readdirSync(SESSION_ROOT)) {
             const match = dir.match(/^user_(\d{8,})$|^qr_\d+$/);
-
             if (!match || sessions.has(dir)) continue;
 
             const credsPath = path.join(SESSION_ROOT, dir, 'creds.json');
@@ -605,18 +594,14 @@ async function restoreSessions() {
                 try {
                     restoredPhone = String(
                         JSON.parse(fs.readFileSync(credsPath, 'utf8'))?.me?.id || ''
-                    )
-                    .split('@')[0]
-                    .split(':')[0];
+                    ).split('@')[0].split(':')[0];
                 } catch (e) {}
             }
 
-            const restoredMode = dir.startsWith('qr_') ? 'qr' : 'code';
-
             console.log(`♻️ Restoring session ${dir}`);
 
-            await createSession(dir, restoredPhone, restoredMode).catch(
-                e => console.error(`Restore failed for ${dir}:`, e.message)
+            await createSession(dir, restoredPhone).catch(e =>
+                console.error(`Restore failed for ${dir}:`, e.message)
             );
         }
     } catch (e) {
@@ -631,5 +616,5 @@ app.listen(PORT, () => {
     restoreSessions();
 });
 
-process.on('uncaughtException', (e) => console.error('Uncaught:', e));
-process.on('unhandledRejection', (e) => console.error('Rejection:', e));
+process.on('uncaughtException', e => console.error('Uncaught:', e));
+process.on('unhandledRejection', e => console.error('Rejection:', e));
