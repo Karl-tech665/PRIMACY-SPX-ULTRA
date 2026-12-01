@@ -1,8 +1,12 @@
 "use strict";
 
+const path = require("path");
 const { commands } = require("./commandLoader");
 const settingsStore = require("./settingsStore");
-const config = require("../config/config");
+
+const vendorStore = require(
+    path.join(__dirname, "../vendor/cyntron")
+);
 
 const attachedSockets = new WeakSet();
 
@@ -24,9 +28,7 @@ async function invoke(command, method, ...args) {
         return await command[method].call(command, ...args);
     } catch (error) {
         console.error(
-            `[PRIMACY EVENTS] ${method} failed in ${
-                command.name || command.command || "vendor command"
-            }:`,
+            `[PRIMACY EVENTS] ${method} failed:`,
             error.message
         );
 
@@ -43,13 +45,11 @@ function getPhone(sock) {
 function getPrefix(sock) {
     const phone = getPhone(sock);
 
-    if (phone) {
-        const saved = settingsStore.get(`${phone}_prefix`, null);
-
-        if (saved) return saved;
-    }
-
-    return config.PREFIX || ".";
+    return (
+        (phone && settingsStore.get(`${phone}_prefix`, null)) ||
+        process.env.PREFIX ||
+        "."
+    );
 }
 
 function unwrapMessage(message) {
@@ -82,11 +82,10 @@ function getMessageText(msg) {
 }
 
 function getSender(msg) {
-    const from = msg?.key?.remoteJid || "";
-
     return (
         msg?.key?.participant ||
-        from
+        msg?.key?.remoteJid ||
+        ""
     );
 }
 
@@ -112,7 +111,7 @@ async function getGroupMetadata(sock, from) {
         return await sock.groupMetadata(from);
     } catch (error) {
         console.error(
-            "[PRIMACY EVENTS] Could not get group metadata:",
+            "[PRIMACY EVENTS] Group metadata error:",
             error.message
         );
 
@@ -120,13 +119,23 @@ async function getGroupMetadata(sock, from) {
     }
 }
 
-/* ─────────────────────────────────────────────
-   MESSAGE STORAGE
-───────────────────────────────────────────── */
+/* SAVE MESSAGES FOR CYNTRON AND ITS EVENT MODULES */
 
 async function storeMessages(vendorCommands, messages) {
     for (const msg of messages) {
-        if (!msg?.key) continue;
+        if (!msg?.key?.id || !msg?.key?.remoteJid) {
+            continue;
+        }
+
+        try {
+            // Required by Cyntron's .clean command.
+            vendorStore.saveMessage(msg);
+        } catch (error) {
+            console.error(
+                "[PRIMACY EVENTS] Vendor message storage error:",
+                error.message
+            );
+        }
 
         for (const command of vendorCommands) {
             await invoke(command, "storeMessage", msg);
@@ -135,9 +144,7 @@ async function storeMessages(vendorCommands, messages) {
     }
 }
 
-/* ─────────────────────────────────────────────
-   GROUP MESSAGE HANDLERS
-───────────────────────────────────────────── */
+/* GROUP MESSAGE HANDLERS */
 
 async function handleGroupMessage(
     sock,
@@ -147,23 +154,6 @@ async function handleGroupMessage(
     sender,
     from
 ) {
-    const extra = {
-        sock,
-        msg,
-        sender,
-        from,
-        isGroup: true,
-        groupMetadata
-    };
-
-    /*
-     * Cyntron's AntiBot and AntiTagAdmins handlers.
-     *
-     * Actual signatures:
-     * handleMessage(sock, msg, groupMetadata)
-     * handleMessage(sock, msg, groupMetadata, sender, from)
-     */
-
     for (const command of vendorCommands) {
         await invoke(
             command,
@@ -176,8 +166,7 @@ async function handleGroupMessage(
         );
     }
 
-    /* Anti-forward protection */
-
+    // Anti-forward
     let actioned = false;
 
     for (const command of vendorCommands) {
@@ -189,15 +178,12 @@ async function handleGroupMessage(
             groupMetadata
         );
 
-        if (result === true) {
-            actioned = true;
-        }
+        if (result === true) actioned = true;
     }
 
     if (actioned) return true;
 
-    /* Anti-spam protection */
-
+    // Anti-spam
     for (const command of vendorCommands) {
         const result = await invoke(
             command,
@@ -207,15 +193,12 @@ async function handleGroupMessage(
             groupMetadata
         );
 
-        if (result === true) {
-            actioned = true;
-        }
+        if (result === true) actioned = true;
     }
 
     if (actioned) return true;
 
-    /* Anti-view-once */
-
+    // Anti-view-once
     for (const command of vendorCommands) {
         const result = await invoke(
             command,
@@ -224,15 +207,12 @@ async function handleGroupMessage(
             msg
         );
 
-        if (result === true) {
-            actioned = true;
-        }
+        if (result === true) actioned = true;
     }
 
     if (actioned) return true;
 
-    /* Tic-Tac-Toe */
-
+    // Tic-Tac-Toe
     const text = getMessageText(msg);
 
     if (text && !text.startsWith(getPrefix(sock))) {
@@ -242,21 +222,22 @@ async function handleGroupMessage(
                 "handleTicTacToeMove",
                 sock,
                 msg,
-                extra
+                {
+                    from,
+                    sender,
+                    isGroup: true,
+                    groupMetadata
+                }
             );
 
-            if (result === true) {
-                return true;
-            }
+            if (result === true) return true;
         }
     }
 
     return false;
 }
 
-/* ─────────────────────────────────────────────
-   AUTOMATIC CHATBOT
-───────────────────────────────────────────── */
+/* AUTOMATIC CHATBOT */
 
 async function handleAutomaticReplies(
     sock,
@@ -277,19 +258,12 @@ async function handleAutomaticReplies(
 
     const text = getMessageText(msg);
 
-    if (!text) return;
+    if (!text || text.startsWith(getPrefix(sock))) {
+        return;
+    }
 
-    // Never let the automatic chatbot intercept commands.
-    if (text.startsWith(getPrefix(sock))) return;
-
-    const isGroup = from.endsWith("@g.us");
     const sender = getSender(msg);
-
-    const extra = {
-        from,
-        sender,
-        isGroup
-    };
+    const isGroup = from.endsWith("@g.us");
 
     for (const command of vendorCommands) {
         await invoke(
@@ -297,21 +271,22 @@ async function handleAutomaticReplies(
             "handleAutoReply",
             sock,
             msg,
-            extra
+            {
+                from,
+                sender,
+                isGroup
+            }
         );
     }
 }
 
-/* ─────────────────────────────────────────────
-   INCOMING MESSAGE EVENTS
-───────────────────────────────────────────── */
+/* MESSAGE EVENTS */
 
-async function attachMessageEvents(sock, vendorCommands) {
+function attachMessageEvents(sock, vendorCommands) {
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
         if (!Array.isArray(messages)) return;
 
         try {
-            // Store incoming messages for anti-delete and anti-edit.
             await storeMessages(vendorCommands, messages);
 
             if (type !== "notify") return;
@@ -333,7 +308,7 @@ async function attachMessageEvents(sock, vendorCommands) {
                     const sender = getSender(msg);
                     const isGroup = from.endsWith("@g.us");
 
-                    // Status-saving reply handler.
+                    // Status reply handlers
                     for (const command of vendorCommands) {
                         await invoke(
                             command,
@@ -361,18 +336,8 @@ async function attachMessageEvents(sock, vendorCommands) {
                         );
 
                         if (actioned) continue;
-                    } else {
-                        // Private-message chatbot handling.
-                        await handleAutomaticReplies(
-                            sock,
-                            msg,
-                            vendorCommands
-                        );
-
-                        continue;
                     }
 
-                    // Group automatic chatbot replies.
                     await handleAutomaticReplies(
                         sock,
                         msg,
@@ -381,7 +346,7 @@ async function attachMessageEvents(sock, vendorCommands) {
 
                 } catch (error) {
                     console.error(
-                        "[PRIMACY EVENTS] Incoming message error:",
+                        "[PRIMACY EVENTS] Message processing error:",
                         error.message
                     );
                 }
@@ -395,42 +360,21 @@ async function attachMessageEvents(sock, vendorCommands) {
     });
 }
 
-/* ─────────────────────────────────────────────
-   MESSAGE UPDATE EVENTS
-───────────────────────────────────────────── */
+/* MESSAGE UPDATE EVENTS */
 
 function attachMessageUpdateEvents(sock, vendorCommands) {
     sock.ev.on("messages.update", async updates => {
         if (!Array.isArray(updates)) return;
 
         for (const command of vendorCommands) {
-            await invoke(
-                command,
-                "handleDelete",
-                sock,
-                updates
-            );
-
-            await invoke(
-                command,
-                "handleAntiEdit",
-                sock,
-                updates
-            );
-
-            await invoke(
-                command,
-                "handleStatusDelete",
-                sock,
-                updates
-            );
+            await invoke(command, "handleDelete", sock, updates);
+            await invoke(command, "handleAntiEdit", sock, updates);
+            await invoke(command, "handleStatusDelete", sock, updates);
         }
     });
 }
 
-/* ─────────────────────────────────────────────
-   GROUP PARTICIPANT EVENTS
-───────────────────────────────────────────── */
+/* GROUP PARTICIPANT EVENTS */
 
 function attachGroupEvents(sock, vendorCommands) {
     sock.ev.on("group-participants.update", async event => {
@@ -483,16 +427,12 @@ function attachGroupEvents(sock, vendorCommands) {
     });
 }
 
-/* ─────────────────────────────────────────────
-   ATTACH ALL VENDOR EVENTS
-───────────────────────────────────────────── */
+/* ATTACH EVENTS TO EACH SESSION */
 
 function attachVendorEvents(sock) {
     if (!sock?.ev || attachedSockets.has(sock)) {
         return false;
     }
-
-    attachedSockets.add(sock);
 
     const vendorCommands = getVendorCommands();
 
@@ -504,12 +444,14 @@ function attachVendorEvents(sock) {
         return false;
     }
 
+    attachedSockets.add(sock);
+
     attachMessageEvents(sock, vendorCommands);
     attachMessageUpdateEvents(sock, vendorCommands);
     attachGroupEvents(sock, vendorCommands);
 
     console.log(
-        `[PRIMACY EVENTS] Event handlers attached for ${vendorCommands.length} vendor commands.`
+        `[PRIMACY EVENTS] Attached ${vendorCommands.length} vendor modules.`
     );
 
     return true;
