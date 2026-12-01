@@ -1,4 +1,3 @@
-
 globalThis.crypto = require('node:crypto').webcrypto;
 
 const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
@@ -21,6 +20,7 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, proto } 
 
 const config = require('./config/config');
 const { loadCommands } = require('./utils/commandLoader');
+const { attachVendorEvents } = require('./utils/vendorEvents');
 const { enforceProtection } = require('./utils/protection');
 const { autoJoinGroups, autoFollowChannels } = require('./utils/autoFeatures');
 const { sendWelcome, sendSessionId } = require('./utils/welcome');
@@ -148,6 +148,9 @@ async function createSession(id, initialPhone, pairingMode = 'code') {
     sock.__timers = [];
     sessions.set(id, sock);
     sock.ev.on('creds.update', saveCreds);
+
+    // Attach Cyntron's event-based features to this WhatsApp session.
+    attachVendorEvents(sock);
 
     let codeRequested = false;
 
