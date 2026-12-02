@@ -1,3 +1,6 @@
+
+"use strict";
+
 const fs = require("fs");
 const path = require("path");
 
@@ -7,8 +10,8 @@ const { isOwner } = require("./auth");
 const commands = new Map();
 
 const ROOT_COMMANDS = path.join(__dirname, "..", "commands");
-const VENDOR_ROOT = path.join(__dirname, "..", "vendor", "cyntron");
-const VENDOR_COMMANDS = path.join(VENDOR_ROOT, "commands");
+const EXTRA_COMMANDS = path.join(__dirname, "..", "extra-commands");
+const ROOT_DIR = path.join(__dirname, "..");
 
 /* FILE DISCOVERY */
 
@@ -74,7 +77,7 @@ function getCommandNames(command) {
 
 /* COMMAND REGISTRATION */
 
-function registerCommand(command, isVendor = false) {
+function registerCommand(command, isExtra = false) {
     if (!command || typeof command.execute !== "function") {
         return false;
     }
@@ -85,13 +88,8 @@ function registerCommand(command, isVendor = false) {
 
     let registered = false;
 
-    for (const rawName of names) {
-        const name = normalizeCommandName(rawName);
-
-        if (!name) continue;
-
-        // PRIMACY commands take priority over vendor commands.
-        if (isVendor && commands.has(name)) continue;
+    for (const name of names) {
+        if (isExtra && commands.has(name)) continue;
 
         commands.set(name, command);
         registered = true;
@@ -100,7 +98,7 @@ function registerCommand(command, isVendor = false) {
     return registered;
 }
 
-/* LOAD PRIMACY COMMANDS */
+/* LOAD MAIN COMMANDS */
 
 function loadRootCommands(directory = ROOT_COMMANDS) {
     let loaded = 0;
@@ -110,11 +108,11 @@ function loadRootCommands(directory = ROOT_COMMANDS) {
             delete require.cache[require.resolve(file)];
 
             const exported = require(file);
-            const commandList = Array.isArray(exported)
+            const list = Array.isArray(exported)
                 ? exported
                 : [exported];
 
-            for (const command of commandList) {
+            for (const command of list) {
                 if (registerCommand(command, false)) {
                     loaded++;
                 }
@@ -127,16 +125,16 @@ function loadRootCommands(directory = ROOT_COMMANDS) {
         }
     }
 
-    console.log(`[PRIMACY] Root commands loaded: ${loaded}`);
+    console.log(`[PRIMACY] Main commands loaded: ${loaded}`);
 
     return loaded;
 }
 
-/* VENDOR GLOBALS */
+/* EXTRA COMMAND GLOBALS */
 
-function initializeVendorGlobals() {
-    global.__ROOT__ = VENDOR_ROOT;
-    global.__CORE__ = VENDOR_ROOT;
+function initializeExtraGlobals() {
+    global.__ROOT__ = ROOT_DIR;
+    global.__CORE__ = ROOT_DIR;
 
     global.mess = global.mess || {
         owner: "Owner only",
@@ -152,14 +150,14 @@ function initializeVendorGlobals() {
     };
 }
 
-/* VENDOR CONFIG AND DATABASE */
+/* LEGACY CONFIGURATION */
 
-function loadVendorConfig() {
-    const configPath = path.join(VENDOR_ROOT, "config.js");
-    const databasePath = path.join(VENDOR_ROOT, "database.js");
-
+function loadExtraConfig() {
     let config = {};
     let database = {};
+
+    const configPath = path.join(ROOT_DIR, "config", "config.js");
+    const databasePath = path.join(ROOT_DIR, "database.js");
 
     try {
         if (fs.existsSync(configPath)) {
@@ -167,7 +165,7 @@ function loadVendorConfig() {
         }
     } catch (error) {
         console.error(
-            "[PRIMACY] Vendor config error:",
+            "[PRIMACY] Extra command config error:",
             error.message
         );
     }
@@ -178,15 +176,12 @@ function loadVendorConfig() {
         }
     } catch (error) {
         console.error(
-            "[PRIMACY] Vendor database error:",
+            "[PRIMACY] Extra command database error:",
             error.message
         );
     }
 
-    return {
-        config,
-        database
-    };
+    return { config, database };
 }
 
 /* PARTICIPANT MATCHING */
@@ -313,9 +308,9 @@ function getQuotedMessage(msg) {
     return null;
 }
 
-/* ADAPT CYNTRON COMMANDS */
+/* ADAPT LEGACY COMMANDS */
 
-function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
+function adaptExtraCommand(command, config, database) {
     if (command.__primacyAdapted) return command;
 
     const originalExecute = command.execute;
@@ -327,16 +322,6 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
         msg,
         extra = {}
     ) {
-        /*
-         * SUPPORT BOTH EXECUTION FORMATS:
-         *
-         * PRIMACY:
-         * execute(sock, from, args, msg, extra)
-         *
-         * CYNTRON:
-         * execute(sock, msg, args, extra)
-         */
-
         if (
             from &&
             typeof from === "object" &&
@@ -356,13 +341,8 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             extra = legacyExtra;
         }
 
-        if (!Array.isArray(args)) {
-            args = [];
-        }
-
-        if (!extra || typeof extra !== "object") {
-            extra = {};
-        }
+        if (!Array.isArray(args)) args = [];
+        if (!extra || typeof extra !== "object") extra = {};
 
         const sender =
             extra.sender ||
@@ -405,9 +385,7 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
                     text: String(text ?? ""),
                     ...options
                 },
-                {
-                    quoted: msg
-                }
+                { quoted: msg }
             );
         };
 
@@ -421,104 +399,60 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
                         key: msg.key
                     }
                 });
-            } catch (error) {
+            } catch {
                 return undefined;
             }
         });
 
         const vendorExtra = {
             ...extra,
-
             sock,
             from,
             sender,
             msg,
             args,
-
             quoted: getQuotedMessage(msg),
-
-            prefix:
-                extra.prefix ||
-                vendorConfig.prefix ||
-                ".",
-
-            command:
-                extra.command ||
-                command.name ||
-                command.command ||
-                "",
-
-            config: vendorConfig,
-            database: vendorDatabase,
+            prefix: extra.prefix || config.prefix || ".",
+            command: extra.command || command.name || command.command || "",
+            config,
+            database,
             commands,
-
             isGroup,
             isPrivate: !isGroup,
-
             isOwner: ownerStatus,
             isAdmin: groupContext.isAdmin,
             isBotAdmin: groupContext.isBotAdmin,
-
             groupMetadata: groupContext.groupMetadata,
-
             reply,
             react,
-
             getCommandCount: () => commands.size
         };
 
-        /* COMMAND PERMISSIONS */
-
         if (command.groupOnly && !isGroup) {
-            return reply(
-                "This command can only be used in groups."
-            );
+            return reply("This command can only be used in groups.");
         }
 
-        if (
-            command.adminOnly &&
-            !groupContext.isAdmin
-        ) {
-            return reply(
-                "This command requires group admin privileges."
-            );
+        if (command.adminOnly && !groupContext.isAdmin) {
+            return reply("This command requires group admin privileges.");
         }
 
-        if (
-            command.botAdminNeeded &&
-            !groupContext.isBotAdmin
-        ) {
-            return reply(
-                "The bot must be a group admin to use this command."
-            );
+        if (command.botAdminNeeded && !groupContext.isBotAdmin) {
+            return reply("The bot must be a group admin to use this command.");
         }
 
         if (command.ownerOnly && !ownerStatus) {
-            return reply(
-                "This command is restricted to the owner."
-            );
+            return reply("This command is restricted to the owner.");
         }
-
-        /* PRIVATE MODE */
 
         const sessionOwner = extra.sessionOwner;
 
         const mode = sessionOwner
-            ? settingsStore.get(
-                `${sessionOwner}_mode`,
-                "public"
-            )
+            ? settingsStore.get(`${sessionOwner}_mode`, "public")
             : "public";
 
-        if (
-            mode === "private" &&
-            !fromMe &&
-            !ownerStatus
-        ) {
+        if (mode === "private" && !fromMe && !ownerStatus) {
             return;
         }
-
-        /* ORIGINAL CYNTRON EXECUTION */
 
         try {
             return await originalExecute.call(
@@ -530,17 +464,13 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
             );
         } catch (error) {
             console.error(
-                `[PRIMACY] Vendor command ${
-                    command.name ||
-                    command.command ||
-                    "unknown"
+                `[PRIMACY] Extra command ${
+                    command.name || command.command || "unknown"
                 } failed:`,
                 error
             );
 
-            return reply(
-                "Command failed. Check the bot logs."
-            );
+            return reply("Command failed. Check the bot logs.");
         }
     };
 
@@ -552,50 +482,36 @@ function adaptVendorCommand(command, vendorConfig, vendorDatabase) {
     return command;
 }
 
-/* LOAD VENDOR COMMANDS */
+/* LOAD EXTRA COMMANDS */
 
-function loadVendorCommands() {
-    if (!fs.existsSync(VENDOR_COMMANDS)) {
-        console.warn(
-            "[PRIMACY] Vendor command directory not found."
-        );
-
+function loadExtraCommands() {
+    if (!fs.existsSync(EXTRA_COMMANDS)) {
+        console.warn("[PRIMACY] extra-commands directory not found.");
         return 0;
     }
 
-    initializeVendorGlobals();
+    initializeExtraGlobals();
 
-    const {
-        config,
-        database
-    } = loadVendorConfig();
+    const { config, database } = loadExtraConfig();
 
     let loaded = 0;
     let failed = 0;
 
-    for (const file of walkFiles(VENDOR_COMMANDS)) {
+    for (const file of walkFiles(EXTRA_COMMANDS)) {
         try {
             delete require.cache[require.resolve(file)];
 
             const exported = require(file);
-
-            const commandList = Array.isArray(exported)
+            const list = Array.isArray(exported)
                 ? exported
                 : [exported];
 
-            for (const command of commandList) {
-                if (
-                    !command ||
-                    typeof command.execute !== "function"
-                ) {
+            for (const command of list) {
+                if (!command || typeof command.execute !== "function") {
                     continue;
                 }
 
-                adaptVendorCommand(
-                    command,
-                    config,
-                    database
-                );
+                adaptExtraCommand(command, config, database);
 
                 if (registerCommand(command, true)) {
                     loaded++;
@@ -605,19 +521,17 @@ function loadVendorCommands() {
             failed++;
 
             console.error(
-                `[PRIMACY] Failed loading vendor command ${file}:`,
+                `[PRIMACY] Failed loading extra command ${file}:`,
                 error.message
             );
         }
     }
 
-    console.log(
-        `[PRIMACY] Vendor commands registered: ${loaded}`
-    );
+    console.log(`[PRIMACY] Extra commands registered: ${loaded}`);
 
     if (failed) {
         console.log(
-            `[PRIMACY] Vendor command files with loading errors: ${failed}`
+            `[PRIMACY] Extra command files with loading errors: ${failed}`
         );
     }
 
@@ -632,7 +546,7 @@ function loadCommands(rootDirectory = ROOT_COMMANDS) {
     console.log("[PRIMACY] Loading commands...");
 
     loadRootCommands(rootDirectory);
-    loadVendorCommands();
+    loadExtraCommands();
 
     console.log(
         `[PRIMACY] Total registered command names: ${commands.size}`
@@ -640,8 +554,6 @@ function loadCommands(rootDirectory = ROOT_COMMANDS) {
 
     return commands;
 }
-
-/* EXPORTS */
 
 module.exports = {
     loadCommands,
