@@ -1,6 +1,12 @@
 "use strict";
 
-globalThis.crypto = require("node:crypto").webcrypto;
+if (!globalThis.crypto) {
+    try {
+        globalThis.crypto = require("node:crypto").webcrypto;
+    } catch (error) {
+        // Node already provides crypto.
+    }
+}
 
 // Suppress sensitive Baileys session logs.
 const SENSITIVE_LOG =
