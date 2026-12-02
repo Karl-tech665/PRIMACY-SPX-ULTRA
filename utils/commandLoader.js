@@ -1,4 +1,3 @@
-
 "use strict";
 
 const fs = require("fs");
@@ -156,12 +155,20 @@ function loadExtraConfig() {
     let config = {};
     let database = {};
 
-    const configPath = path.join(ROOT_DIR, "config", "config.js");
+    // Load the compatibility configuration created in Step 1.
+    const configPath = path.join(ROOT_DIR, "config", "index.js");
+
+    // Load the database compatibility bridge created in Step 2.
     const databasePath = path.join(ROOT_DIR, "database.js");
 
     try {
         if (fs.existsSync(configPath)) {
+            delete require.cache[require.resolve(configPath)];
             config = require(configPath);
+        } else {
+            console.error(
+                "[PRIMACY] config/index.js is missing."
+            );
         }
     } catch (error) {
         console.error(
@@ -172,7 +179,12 @@ function loadExtraConfig() {
 
     try {
         if (fs.existsSync(databasePath)) {
+            delete require.cache[require.resolve(databasePath)];
             database = require(databasePath);
+        } else {
+            console.error(
+                "[PRIMACY] Root database.js is missing."
+            );
         }
     } catch (error) {
         console.error(
