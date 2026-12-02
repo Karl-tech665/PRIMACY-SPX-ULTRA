@@ -1,5 +1,6 @@
-
 "use strict";
+
+globalThis.crypto = require("node:crypto").webcrypto;
 
 // Suppress sensitive Baileys session logs.
 const SENSITIVE_LOG =
@@ -133,29 +134,91 @@ function destroySocket(id) {
 
 /* WHATSAPP VERSION */
 
-function getWaVersion() {
-    if (!process.env.WA_VERSION) {
-        return undefined;
-    }
+// Last-resort fallback if WhatsApp's site can't be reached.
+// Update this occasionally, or set WA_VERSION in your env.
+const FALLBACK_WA_VERSION = [2, 3000, 1028000000];
 
-    const version = process.env.WA_VERSION
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+
+function parseVersion(text) {
+    const version = String(text)
         .split(/[.,]/)
         .map(value => parseInt(value, 10))
         .filter(value => !isNaN(value));
 
-    if (version.length === 3) {
-        console.log(
-            `🌐 Using WA_VERSION override ${version.join(".")}`
-        );
+    return version.length === 3 ? version : null;
+}
 
-        return version;
-    }
+async function fetchLatestWaVersion() {
+    const axios = require("axios");
 
-    console.log(
-        "⚠️ Invalid WA_VERSION format. Ignoring override."
+    const { data } = await axios.get(
+        "https://web.whatsapp.com/sw.js",
+        {
+            timeout: 10000,
+            headers: {
+                "User-Agent":
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                    "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                    "Chrome/124.0.0.0 Safari/537.36"
+            }
+        }
     );
 
-    return undefined;
+    const match = String(data).match(
+        /"client_revision":\s*(\d+)/
+    );
+
+    if (!match) {
+        throw new Error("client_revision not found");
+    }
+
+    return [2, 3000, parseInt(match[1], 10)];
+}
+
+async function getWaVersion() {
+    // 1. Manual override from env always wins.
+    if (process.env.WA_VERSION) {
+        const override = parseVersion(process.env.WA_VERSION);
+
+        if (override) {
+            console.log(
+                `🌐 Using WA_VERSION override ${override.join(".")}`
+            );
+            return override;
+        }
+
+        console.log(
+            "⚠️ Invalid WA_VERSION format. Ignoring override."
+        );
+    }
+
+    // 2. Reuse a recent lookup (10 minutes).
+    if (
+        cachedWaVersion &&
+        Date.now() - cachedWaVersionAt < 10 * 60 * 1000
+    ) {
+        return cachedWaVersion;
+    }
+
+    // 3. Ask WhatsApp Web for its current version.
+    try {
+        cachedWaVersion = await fetchLatestWaVersion();
+        cachedWaVersionAt = Date.now();
+
+        console.log(
+            `🌐 Using latest WhatsApp Web version ${cachedWaVersion.join(".")}`
+        );
+
+        return cachedWaVersion;
+    } catch (error) {
+        console.log(
+            `⚠️ Could not fetch latest WA version (${error.message}). Using fallback.`
+        );
+
+        return cachedWaVersion || FALLBACK_WA_VERSION;
+    }
 }
 
 /* CREATE WHATSAPP SESSION */
@@ -169,7 +232,7 @@ async function createSession(id, phone) {
     const { state, saveCreds } =
         await useMultiFileAuthState(sessionDirectory);
 
-    const version = getWaVersion();
+    const version = await getWaVersion();
 
     // Local message cache used by Baileys getMessage.
     const msgStore = new Map();
@@ -252,7 +315,7 @@ async function createSession(id, phone) {
     // Save authentication credentials.
     sock.ev.on("creds.update", saveCreds);
 
-    // Attach migrated event handlers.
+    // Attach legacy vendor event handlers.
     attachVendorEvents(sock);
 
     /* PAIRING CODE */
