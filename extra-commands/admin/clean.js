@@ -1,11 +1,7 @@
-/**
- * PRIMACY SPX ULTRA - Clean Command
- * Delete recent messages from a group.
- */
 
 "use strict";
 
-const vendorStore = require("../../index");
+const { store } = require("../../utils/messageStore");
 
 module.exports = {
     name: "clean",
@@ -28,24 +24,20 @@ module.exports = {
             }
 
             const jid = extra.from;
-
-            const msgs = vendorStore.store.messages[jid];
+            const msgs = store.messages[jid];
 
             if (!msgs || Object.keys(msgs).length === 0) {
                 return extra.reply("❌ No stored messages found.");
             }
 
-            const quotedMessage =
-                msg.message?.extendedTextMessage?.contextInfo
-                    ?.quotedMessage;
+            const context =
+                msg.message?.extendedTextMessage?.contextInfo;
 
-            const quotedParticipant =
-                msg.message?.extendedTextMessage?.contextInfo
-                    ?.participant;
+            const quotedMessage = context?.quotedMessage;
+            const quotedParticipant = context?.participant;
 
             let messagesToDelete = [];
 
-            // Delete messages from the replied-to participant.
             if (quotedMessage && quotedParticipant) {
                 messagesToDelete = Object.values(msgs)
                     .filter(message => {
@@ -57,17 +49,16 @@ module.exports = {
                     })
                     .sort(
                         (a, b) =>
-                            (b.messageTimestamp || 0) -
-                            (a.messageTimestamp || 0)
+                            Number(b.messageTimestamp || 0) -
+                            Number(a.messageTimestamp || 0)
                     )
                     .slice(0, count);
             } else {
-                // Delete the most recent messages in the group.
                 messagesToDelete = Object.values(msgs)
                     .sort(
                         (a, b) =>
-                            (b.messageTimestamp || 0) -
-                            (a.messageTimestamp || 0)
+                            Number(b.messageTimestamp || 0) -
+                            Number(a.messageTimestamp || 0)
                     )
                     .slice(0, count);
             }
@@ -82,7 +73,7 @@ module.exports = {
 
             for (const message of messagesToDelete) {
                 try {
-                    if (!message?.key) continue;
+                    if (!message?.key?.id) continue;
 
                     await sock.sendMessage(jid, {
                         delete: message.key
@@ -104,7 +95,6 @@ module.exports = {
             return extra.reply(
                 `🧹 Successfully deleted ${deleted} message(s).`
             );
-
         } catch (error) {
             console.error("[PRIMACY CLEAN] Error:", error);
 
