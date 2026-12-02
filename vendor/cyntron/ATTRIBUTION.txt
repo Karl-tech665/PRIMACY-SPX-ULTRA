@@ -1,1 +1,0 @@
-Imported command modules from Cyntron-X (package author listed as Agent of Dusk). The upstream package declares the MIT license. Command files were filtered for compatibility and safety and are invoked through PRIMACY SPX ULTRA adapters.
