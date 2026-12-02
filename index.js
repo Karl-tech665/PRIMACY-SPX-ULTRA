@@ -1,53 +1,77 @@
 
-globalThis.crypto = require('node:crypto').webcrypto;
+"use strict";
 
-// Prevent sensitive Baileys session logs from exposing encryption data.
-const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+globalThis.crypto = require("node:crypto").webcrypto;
 
-for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
+// Suppress sensitive Baileys session logs.
+const SENSITIVE_LOG =
+    /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+
+for (const level of ["log", "info", "warn", "debug", "error"]) {
     const original = console[level].bind(console);
 
     console[level] = (...args) => {
-        if (typeof args[0] === 'string' && SENSITIVE_LOG.test(args[0])) return;
+        if (
+            typeof args[0] === "string" &&
+            SENSITIVE_LOG.test(args[0])
+        ) {
+            return;
+        }
+
         original(...args);
     };
 }
 
-require('dotenv').config();
+require("dotenv").config();
 
-const path = require('path');
-const fs = require('fs');
-const express = require('express');
-const figlet = require('figlet');
-const chalk = require('chalk');
-const pino = require('pino');
+const path = require("path");
+const fs = require("fs");
+const express = require("express");
+const figlet = require("figlet");
+const chalk = require("chalk");
+const pino = require("pino");
 
 const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason
-} = require('@whiskeysockets/baileys');
+} = require("@whiskeysockets/baileys");
 
-const config = require('./config/config');
-const { loadCommands } = require('./utils/commandLoader');
-const { attachVendorEvents } = require('./utils/vendorEvents');
-const { enforceProtection } = require('./utils/protection');
-const { autoJoinGroups, autoFollowChannels } = require('./utils/autoFeatures');
-const { sendWelcome, sendSessionId } = require('./utils/welcome');
-const { unwrap } = require('./utils/media');
+const config = require("./config/config");
 
-const settingsStore = require('./utils/settingsStore');
-const groupSettings = require('./utils/groupSettingsStore');
-const quotes = require('./autobioQuotes.json');
+const { loadCommands } = require("./utils/commandLoader");
+const { attachVendorEvents } = require("./utils/vendorEvents");
+const { enforceProtection } = require("./utils/protection");
+const {
+    autoJoinGroups,
+    autoFollowChannels
+} = require("./utils/autoFeatures");
 
-const logger = pino({ level: 'silent' });
-const commands = loadCommands(path.join(__dirname, 'commands'));
+const {
+    sendWelcome,
+    sendSessionId
+} = require("./utils/welcome");
+
+const { unwrap } = require("./utils/media");
+
+const settingsStore = require("./utils/settingsStore");
+const groupSettings = require("./utils/groupSettingsStore");
+
+// Shared message store used by the clean command.
+const { saveMessage } = require("./utils/messageStore");
+
+const quotes = require("./autobioQuotes.json");
+
+const logger = pino({ level: "silent" });
+const commands = loadCommands(
+    path.join(__dirname, "commands")
+);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, "public")));
 
 const sessions = new Map();
 const pendingPairings = new Map();
@@ -56,7 +80,9 @@ const welcomePending = new Set();
 
 const SESSION_ROOT =
     process.env.SESSION_DIR ||
-    path.join(__dirname, 'session');
+    path.join(__dirname, "session");
+
+/* SESSION HELPERS */
 
 function deleteSessionFiles(id) {
     try {
@@ -64,7 +90,12 @@ function deleteSessionFiles(id) {
             recursive: true,
             force: true
         });
-    } catch {}
+    } catch (error) {
+        console.error(
+            "Session cleanup failed:",
+            error.message
+        );
+    }
 }
 
 function stopTimers(sock) {
@@ -72,7 +103,9 @@ function stopTimers(sock) {
         clearInterval(timer);
     }
 
-    if (sock) sock.__timers = [];
+    if (sock) {
+        sock.__timers = [];
+    }
 }
 
 function destroySocket(id) {
@@ -89,14 +122,23 @@ function destroySocket(id) {
         try {
             old.ev.removeAllListeners();
             old.end(undefined);
-        } catch {}
+        } catch (error) {
+            console.error(
+                "Socket shutdown failed:",
+                error.message
+            );
+        }
 
         sessions.delete(id);
     }
 }
 
+/* WHATSAPP VERSION */
+
 function getWaVersion() {
-    if (!process.env.WA_VERSION) return undefined;
+    if (!process.env.WA_VERSION) {
+        return undefined;
+    }
 
     const version = process.env.WA_VERSION
         .split(/[.,]/)
@@ -104,36 +146,73 @@ function getWaVersion() {
         .filter(value => !isNaN(value));
 
     if (version.length === 3) {
-        console.log(`🌐 Using WA_VERSION override ${version.join('.')}`);
+        console.log(
+            `🌐 Using WA_VERSION override ${version.join(".")}`
+        );
+
         return version;
     }
 
-    console.log('⚠️ Invalid WA_VERSION format. Ignoring override.');
+    console.log(
+        "⚠️ Invalid WA_VERSION format. Ignoring override."
+    );
+
     return undefined;
 }
 
+/* CREATE WHATSAPP SESSION */
+
 async function createSession(id, phone) {
-    const { state, saveCreds } = await useMultiFileAuthState(
-        path.join(SESSION_ROOT, id)
+    const sessionDirectory = path.join(
+        SESSION_ROOT,
+        id
     );
+
+    const { state, saveCreds } =
+        await useMultiFileAuthState(sessionDirectory);
 
     const version = getWaVersion();
 
+    // Local message cache used by Baileys getMessage.
     const msgStore = new Map();
+
+    // Metadata used by the built-in anti-delete feature.
     const msgMeta = new Map();
 
+    /*
+     * Remember messages in both:
+     * 1. The local Baileys cache.
+     * 2. The shared messageStore used by .clean.
+     */
     const rememberMsg = message => {
-        if (!message?.key?.id || !message.message) return;
+        if (
+            !message?.key?.id ||
+            !message.message
+        ) {
+            return;
+        }
 
-        msgStore.set(message.key.id, message.message);
+        // Shared store: makes messages available to clean.js.
+        saveMessage(message);
+
+        // Local cache: allows Baileys to retrieve messages.
+        msgStore.set(
+            message.key.id,
+            message.message
+        );
 
         if (msgStore.size > 500) {
-            msgStore.delete(msgStore.keys().next().value);
+            msgStore.delete(
+                msgStore.keys().next().value
+            );
         }
 
         if (!message.key.fromMe) {
             const from = message.key.remoteJid;
-            const isGroup = Boolean(from && from.endsWith('@g.us'));
+
+            const isGroup =
+                Boolean(from) &&
+                from.endsWith("@g.us");
 
             msgMeta.set(message.key.id, {
                 sender: isGroup
@@ -144,7 +223,9 @@ async function createSession(id, phone) {
             });
 
             if (msgMeta.size > 500) {
-                msgMeta.delete(msgMeta.keys().next().value);
+                msgMeta.delete(
+                    msgMeta.keys().next().value
+                );
             }
         }
     };
@@ -153,19 +234,30 @@ async function createSession(id, phone) {
         ...(version ? { version } : {}),
         auth: state,
         logger,
-        browser: ['Ubuntu', 'Chrome', '20.0.04'],
+        browser: [
+            "Ubuntu",
+            "Chrome",
+            "20.0.04"
+        ],
         connectTimeoutMs: 60000,
         printQRInTerminal: false,
-        getMessage: async key => msgStore.get(key.id)
+
+        getMessage: async key => {
+            return msgStore.get(key.id);
+        }
     });
 
     sock.__timers = [];
+
     sessions.set(id, sock);
 
-    // Attach the extra command event handlers to this session.
+    // Save authentication credentials.
+    sock.ev.on("creds.update", saveCreds);
+
+    // Attach legacy vendor event handlers.
     attachVendorEvents(sock);
 
-    sock.ev.on('creds.update', saveCreds);
+    /* PAIRING CODE */
 
     let codeRequested = false;
 
@@ -183,384 +275,568 @@ async function createSession(id, phone) {
         const pending = pendingPairings.get(id);
 
         try {
-            const code = await sock.requestPairingCode(pending.phone);
+            const code = await sock.requestPairingCode(
+                pending.phone
+            );
 
-            console.log(`🔑 Pairing code generated for ${pending.phone}`);
+            console.log(
+                `🔑 Pairing code generated for ${pending.phone}`
+            );
 
             welcomePending.add(id);
 
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
+
             pending.resolve(code);
         } catch (error) {
-            console.error('❌ Failed to generate code:', error.message);
+            console.error(
+                "❌ Failed to generate code:",
+                error.message
+            );
 
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
+
             pending.reject(error);
         }
     };
 
-    sock.ev.on('connection.update', async update => {
-        const { connection, qr, lastDisconnect } = update;
+    /* CONNECTION EVENTS */
 
-        if (connection) {
-            console.log(`🔄 [${id}] ${connection}`);
-        }
+    sock.ev.on(
+        "connection.update",
+        async update => {
+            const {
+                connection,
+                qr,
+                lastDisconnect
+            } = update;
 
-        if (connection === 'connecting') {
-            setTimeout(requestCode, 3000);
-        }
-
-        if (qr) {
-            setTimeout(requestCode, 1500);
-        }
-
-        if (connection === 'open') {
-            console.log(`✅ ${id} connected as ${sock.user.id}`);
-
-            stopTimers(sock);
-
-            sock.__timers.push(setInterval(() => {
-                if (
-                    settingsStore.get(`${phone}_alwaysonline`, false)
-                ) {
-                    sock.sendPresenceUpdate('available').catch(() => {});
-                }
-            }, 30000));
-
-            sock.__timers.push(setInterval(async () => {
-                if (
-                    settingsStore.get(`${phone}_autobio`, false)
-                ) {
-                    try {
-                        const quote = quotes[
-                            Math.floor(Math.random() * quotes.length)
-                        ];
-
-                        await sock.updateProfileStatus(quote);
-                    } catch {}
-                }
-            }, 3600000));
-
-            if (welcomePending.has(id)) {
-                welcomePending.delete(id);
-
-                setTimeout(async () => {
-                    try {
-                        await sendWelcome(sock, phone, commands);
-                    } catch (error) {
-                        console.error(
-                            'Welcome message failed:',
-                            error.message
-                        );
-                    }
-
-                    try {
-                        await new Promise(resolve =>
-                            setTimeout(resolve, 3000)
-                        );
-
-                        await sendSessionId(sock, phone, state.creds);
-                    } catch (error) {
-                        console.error(
-                            'Session ID message failed:',
-                            error.message
-                        );
-                    }
-
-                    autoJoinGroups(sock, phone).catch(() => {});
-                    autoFollowChannels(sock, phone).catch(() => {});
-                }, 8000);
+            if (connection) {
+                console.log(
+                    `🔄 [${id}] ${connection}`
+                );
             }
-        }
 
-        if (connection === 'close') {
-            if (sessions.get(id) !== sock) return;
-
-            stopTimers(sock);
-
-            const statusCode =
-                lastDisconnect?.error?.output?.statusCode;
-
-            console.log(
-                `⚠️ [${id}] closed (code ${statusCode}) ${
-                    lastDisconnect?.error?.message || ''
-                }`
-            );
-
-            sessions.delete(id);
-
-            if (statusCode === DisconnectReason.loggedOut) {
-                deleteSessionFiles(id);
-                console.log(`🚪 ${id} logged out — cleared, ready to re-pair.`);
-            } else {
-                const timer = setTimeout(() => {
-                    reconnectTimers.delete(id);
-
-                    createSession(id, phone).catch(error => {
-                        console.error(
-                            `Reconnect failed for ${id}:`,
-                            error.message
-                        );
-                    });
-                }, 3000);
-
-                reconnectTimers.set(id, timer);
+            if (connection === "connecting") {
+                setTimeout(requestCode, 3000);
             }
-        }
-    });
 
-    // Group welcome and goodbye messages.
-    sock.ev.on('group-participants.update', async event => {
-        try {
-            const wantWelcome =
-                event.action === 'add' &&
-                groupSettings.get(event.id, 'welcome', false);
-
-            const wantBye =
-                event.action === 'remove' &&
-                groupSettings.get(event.id, 'goodbye', false);
-
-            if (!wantWelcome && !wantBye) return;
-
-            const metadata = await sock.groupMetadata(event.id);
-
-            for (const participant of event.participants || []) {
-                const jid = typeof participant === 'string'
-                    ? participant
-                    : (participant.id || participant.jid || participant.lid);
-
-                if (!jid) continue;
-
-                const tag = '@' + jid.split('@')[0].split(':')[0];
-
-                const text = wantWelcome
-                    ? `👋 Welcome ${tag} to *${metadata.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
-                    : `👋 Goodbye ${tag}. We'll miss you!`;
-
-                await sock.sendMessage(event.id, {
-                    text,
-                    mentions: [jid]
-                });
+            if (qr) {
+                setTimeout(requestCode, 1500);
             }
-        } catch (error) {
-            console.log('Group update failed:', error.message);
-        }
-    });
 
-    const REACT_EMOJIS = [
-        '👍', '❤️', '😂', '🔥',
-        '👀', '✅', '😮', '🙌'
-    ];
+            if (connection === "open") {
+                console.log(
+                    `✅ ${id} connected as ${sock.user.id}`
+                );
 
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (!Array.isArray(messages)) return;
+                stopTimers(sock);
 
-        for (const message of messages) {
-            rememberMsg(message);
-        }
-
-        if (type !== 'notify') return;
-
-        // Built-in anti-delete.
-        if (settingsStore.get(`${phone}_antidelete`, false)) {
-            for (const message of messages) {
-                const deletion = message.message?.protocolMessage;
-
-                if (
-                    deletion?.type !== 0 &&
-                    deletion?.type !== 'REVOKE'
-                ) {
-                    continue;
-                }
-
-                const original = msgStore.get(deletion.key?.id);
-                const metadata = msgMeta.get(deletion.key?.id);
-
-                if (!original || !metadata) continue;
-
-                try {
-                    await sock.sendMessage(
-                        `${phone}@s.whatsapp.net`,
-                        {
-                            text:
-                                `🗑️ *Deleted message*\nFrom: @${metadata.sender.split('@')[0]}` +
-                                `${metadata.isGroup ? ' (group)' : ''}`,
-                            mentions: [metadata.sender]
+                // Always online.
+                sock.__timers.push(
+                    setInterval(() => {
+                        if (
+                            settingsStore.get(
+                                `${phone}_alwaysonline`,
+                                false
+                            )
+                        ) {
+                            sock.sendPresenceUpdate(
+                                "available"
+                            ).catch(() => {});
                         }
-                    );
+                    }, 30000)
+                );
 
-                    const originalKey = {
-                        remoteJid: metadata.from,
-                        fromMe: false,
-                        id: deletion.key?.id,
-                        ...(metadata.isGroup
-                            ? { participant: metadata.sender }
-                            : {})
-                    };
+                // Autobio.
+                sock.__timers.push(
+                    setInterval(async () => {
+                        if (
+                            settingsStore.get(
+                                `${phone}_autobio`,
+                                false
+                            )
+                        ) {
+                            try {
+                                const quote =
+                                    quotes[
+                                        Math.floor(
+                                            Math.random() *
+                                            quotes.length
+                                        )
+                                    ];
 
-                    await sock.sendMessage(
-                        `${phone}@s.whatsapp.net`,
-                        {
-                            forward: {
-                                key: originalKey,
-                                message: original
+                                await sock.updateProfileStatus(
+                                    quote
+                                );
+                            } catch (error) {
+                                // Ignore profile update errors.
                             }
                         }
+                    }, 3600000)
+                );
+
+                // Welcome and session ID after fresh pairing.
+                if (welcomePending.has(id)) {
+                    welcomePending.delete(id);
+
+                    setTimeout(async () => {
+                        try {
+                            await sendWelcome(
+                                sock,
+                                phone,
+                                commands
+                            );
+                        } catch (error) {
+                            console.error(
+                                "Welcome message failed:",
+                                error.message
+                            );
+                        }
+
+                        try {
+                            await new Promise(resolve =>
+                                setTimeout(resolve, 3000)
+                            );
+
+                            await sendSessionId(
+                                sock,
+                                phone,
+                                state.creds
+                            );
+                        } catch (error) {
+                            console.error(
+                                "Session ID message failed:",
+                                error.message
+                            );
+                        }
+
+                        autoJoinGroups(
+                            sock,
+                            phone
+                        ).catch(() => {});
+
+                        autoFollowChannels(
+                            sock,
+                            phone
+                        ).catch(() => {});
+                    }, 8000);
+                }
+            }
+
+            if (connection === "close") {
+                // Ignore close events from replaced sockets.
+                if (sessions.get(id) !== sock) {
+                    return;
+                }
+
+                stopTimers(sock);
+
+                const statusCode =
+                    lastDisconnect?.error?.output?.statusCode;
+
+                console.log(
+                    `⚠️ [${id}] closed (code ${statusCode}) ${
+                        lastDisconnect?.error?.message || ""
+                    }`
+                );
+
+                sessions.delete(id);
+
+                if (
+                    statusCode === DisconnectReason.loggedOut
+                ) {
+                    deleteSessionFiles(id);
+
+                    console.log(
+                        `🚪 ${id} logged out — cleared, ready to re-pair.`
+                    );
+                } else {
+                    const timer = setTimeout(() => {
+                        reconnectTimers.delete(id);
+
+                        createSession(id, phone).catch(error => {
+                            console.error(
+                                `Reconnect failed for ${id}:`,
+                                error.message
+                            );
+                        });
+                    }, 3000);
+
+                    reconnectTimers.set(id, timer);
+                }
+            }
+        }
+    );
+
+    /* GROUP WELCOME AND GOODBYE */
+
+    sock.ev.on(
+        "group-participants.update",
+        async event => {
+            try {
+                const wantWelcome =
+                    event.action === "add" &&
+                    groupSettings.get(
+                        event.id,
+                        "welcome",
+                        false
+                    );
+
+                const wantBye =
+                    event.action === "remove" &&
+                    groupSettings.get(
+                        event.id,
+                        "goodbye",
+                        false
+                    );
+
+                if (!wantWelcome && !wantBye) {
+                    return;
+                }
+
+                const metadata =
+                    await sock.groupMetadata(event.id);
+
+                for (const participant of event.participants || []) {
+                    const jid =
+                        typeof participant === "string"
+                            ? participant
+                            : (
+                                participant.id ||
+                                participant.jid ||
+                                participant.lid
+                            );
+
+                    if (!jid) continue;
+
+                    const tag =
+                        "@" +
+                        jid.split("@")[0].split(":")[0];
+
+                    const text = wantWelcome
+                        ? `👋 Welcome ${tag} to *${metadata.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
+                        : `👋 Goodbye ${tag}. We'll miss you!`;
+
+                    await sock.sendMessage(event.id, {
+                        text,
+                        mentions: [jid]
+                    });
+                }
+            } catch (error) {
+                console.log(
+                    "Group update failed:",
+                    error.message
+                );
+            }
+        }
+    );
+
+    /* MESSAGE EVENTS */
+
+    const REACT_EMOJIS = [
+        "👍",
+        "❤️",
+        "😂",
+        "🔥",
+        "👀",
+        "✅",
+        "😮",
+        "🙌"
+    ];
+
+    sock.ev.on(
+        "messages.upsert",
+        async ({ messages, type }) => {
+            if (!Array.isArray(messages)) {
+                return;
+            }
+
+            // Store all received messages before filtering.
+            for (const message of messages) {
+                rememberMsg(message);
+            }
+
+            if (type !== "notify") {
+                return;
+            }
+
+            /* ANTI-DELETE */
+
+            if (
+                settingsStore.get(
+                    `${phone}_antidelete`,
+                    false
+                )
+            ) {
+                for (const message of messages) {
+                    const deletion =
+                        message.message?.protocolMessage;
+
+                    if (
+                        deletion?.type !== 0 &&
+                        deletion?.type !== "REVOKE"
+                    ) {
+                        continue;
+                    }
+
+                    const original =
+                        msgStore.get(deletion.key?.id);
+
+                    const metadata =
+                        msgMeta.get(deletion.key?.id);
+
+                    if (!original || !metadata) {
+                        continue;
+                    }
+
+                    try {
+                        await sock.sendMessage(
+                            `${phone}@s.whatsapp.net`,
+                            {
+                                text:
+                                    `🗑️ *Deleted message*\nFrom: @${metadata.sender.split("@")[0]}` +
+                                    `${
+                                        metadata.isGroup
+                                            ? " (group)"
+                                            : ""
+                                    }`,
+                                mentions: [metadata.sender]
+                            }
+                        );
+
+                        const originalKey = {
+                            remoteJid: metadata.from,
+                            fromMe: false,
+                            id: deletion.key?.id,
+
+                            ...(metadata.isGroup
+                                ? {
+                                    participant: metadata.sender
+                                }
+                                : {})
+                        };
+
+                        await sock.sendMessage(
+                            `${phone}@s.whatsapp.net`,
+                            {
+                                forward: {
+                                    key: originalKey,
+                                    message: original
+                                }
+                            }
+                        );
+                    } catch (error) {
+                        console.log(
+                            "Antidelete resend failed:",
+                            error.message
+                        );
+                    }
+                }
+            }
+
+            /* AUTO-REACT */
+
+            if (
+                settingsStore.get(
+                    `${phone}_autoreact`,
+                    false
+                )
+            ) {
+                for (const message of messages) {
+                    if (
+                        message.key?.fromMe ||
+                        !message.message
+                    ) {
+                        continue;
+                    }
+
+                    const emoji =
+                        REACT_EMOJIS[
+                            Math.floor(
+                                Math.random() *
+                                REACT_EMOJIS.length
+                            )
+                        ];
+
+                    sock.sendMessage(
+                        message.key.remoteJid,
+                        {
+                            react: {
+                                text: emoji,
+                                key: message.key
+                            }
+                        }
+                    ).catch(() => {});
+                }
+            }
+
+            /* COMMAND PROCESSING */
+
+            for (const msg of messages) {
+                try {
+                    if (!msg.message) continue;
+
+                    const from = msg.key.remoteJid;
+
+                    if (
+                        !from ||
+                        from === "status@broadcast" ||
+                        from.endsWith("@newsletter")
+                    ) {
+                        continue;
+                    }
+
+                    // Auto-read.
+                    if (
+                        settingsStore.get(
+                            `${phone}_autoread`,
+                            false
+                        ) &&
+                        !msg.key.fromMe
+                    ) {
+                        try {
+                            await sock.readMessages([
+                                msg.key
+                            ]);
+                        } catch (error) {
+                            // Ignore read receipt errors.
+                        }
+                    }
+
+                    const fromMe = Boolean(
+                        msg.key.fromMe
+                    );
+
+                    const isGroup =
+                        from.endsWith("@g.us");
+
+                    const myJid =
+                        sock.user.id.split(":")[0] +
+                        "@s.whatsapp.net";
+
+                    const sender = fromMe
+                        ? myJid
+                        : (
+                            isGroup
+                                ? (
+                                    msg.key.participant ||
+                                    from
+                                )
+                                : from
+                        );
+
+                    const messageContent =
+                        unwrap(msg.message) ||
+                        msg.message;
+
+                    const text =
+                        messageContent.conversation ||
+                        messageContent.extendedTextMessage?.text ||
+                        messageContent.imageMessage?.caption ||
+                        messageContent.videoMessage?.caption ||
+                        "";
+
+                    // Group protection.
+                    if (isGroup && !fromMe) {
+                        const actioned =
+                            await enforceProtection(
+                                sock,
+                                from,
+                                sender,
+                                msg,
+                                text,
+                                messageContent
+                            );
+
+                        if (actioned) continue;
+                    }
+
+                    const prefix = config.PREFIX;
+
+                    if (!text.startsWith(prefix)) {
+                        continue;
+                    }
+
+                    const args = text
+                        .slice(prefix.length)
+                        .trim()
+                        .split(/\s+/);
+
+                    const cmdName = (
+                        args.shift() || ""
+                    ).toLowerCase();
+
+                    if (!cmdName) continue;
+
+                    console.log(
+                        `📩 [${id}] ${prefix}${cmdName} from ${
+                            sender.split("@")[0]
+                        }${isGroup ? " (group)" : ""}`
+                    );
+
+                    const command =
+                        commands.get(cmdName);
+
+                    if (!command) {
+                        console.log(
+                            `❔ Unknown command: ${cmdName}`
+                        );
+
+                        continue;
+                    }
+
+                    await command.execute(
+                        sock,
+                        from,
+                        args,
+                        msg,
+                        {
+                            commands,
+                            sender,
+                            isGroup,
+                            fromMe,
+                            sessionOwner: phone,
+                            pushName: msg.pushName || "",
+                            id
+                        }
+                    );
+
+                    console.log(
+                        `✅ [${id}] ${cmdName} done`
                     );
                 } catch (error) {
-                    console.log(
-                        'Antidelete resend failed:',
+                    console.error(
+                        `[${id}] Message error:`,
                         error.message
                     );
                 }
             }
         }
-
-        // Built-in auto-react.
-        if (settingsStore.get(`${phone}_autoreact`, false)) {
-            for (const message of messages) {
-                if (message.key?.fromMe || !message.message) continue;
-
-                const emoji = REACT_EMOJIS[
-                    Math.floor(Math.random() * REACT_EMOJIS.length)
-                ];
-
-                sock.sendMessage(message.key.remoteJid, {
-                    react: {
-                        text: emoji,
-                        key: message.key
-                    }
-                }).catch(() => {});
-            }
-        }
-
-        for (const msg of messages) {
-            try {
-                if (!msg.message) continue;
-
-                const from = msg.key.remoteJid;
-
-                if (
-                    !from ||
-                    from === 'status@broadcast' ||
-                    from.endsWith('@newsletter')
-                ) {
-                    continue;
-                }
-
-                if (
-                    settingsStore.get(`${phone}_autoread`, false) &&
-                    !msg.key.fromMe
-                ) {
-                    try {
-                        await sock.readMessages([msg.key]);
-                    } catch {}
-                }
-
-                const fromMe = Boolean(msg.key.fromMe);
-                const isGroup = from.endsWith('@g.us');
-
-                const myJid =
-                    sock.user.id.split(':')[0] + '@s.whatsapp.net';
-
-                const sender = fromMe
-                    ? myJid
-                    : (isGroup
-                        ? (msg.key.participant || from)
-                        : from);
-
-                const messageContent = unwrap(msg.message) || msg.message;
-
-                const text =
-                    messageContent.conversation ||
-                    messageContent.extendedTextMessage?.text ||
-                    messageContent.imageMessage?.caption ||
-                    messageContent.videoMessage?.caption ||
-                    '';
-
-                if (isGroup && !fromMe) {
-                    const actioned = await enforceProtection(
-                        sock,
-                        from,
-                        sender,
-                        msg,
-                        text,
-                        messageContent
-                    );
-
-                    if (actioned) continue;
-                }
-
-                const prefix = config.PREFIX;
-
-                if (!text.startsWith(prefix)) continue;
-
-                const args = text
-                    .slice(prefix.length)
-                    .trim()
-                    .split(/\s+/);
-
-                const cmdName = (args.shift() || '').toLowerCase();
-
-                if (!cmdName) continue;
-
-                console.log(
-                    `📩 [${id}] ${prefix}${cmdName} from ${
-                        sender.split('@')[0]
-                    }${isGroup ? ' (group)' : ''}`
-                );
-
-                const command = commands.get(cmdName);
-
-                if (!command) {
-                    console.log(`❔ Unknown command: ${cmdName}`);
-                    continue;
-                }
-
-                await command.execute(
-                    sock,
-                    from,
-                    args,
-                    msg,
-                    {
-                        commands,
-                        sender,
-                        isGroup,
-                        fromMe,
-                        sessionOwner: phone,
-                        pushName: msg.pushName || '',
-                        id
-                    }
-                );
-
-                console.log(`✅ [${id}] ${cmdName} done`);
-            } catch (error) {
-                console.error(
-                    `[${id}] Message error:`,
-                    error.message
-                );
-            }
-        }
-    });
+    );
 
     return sock;
 }
 
-// Pairing API.
-app.post('/pair', async (req, res) => {
-    const phone = String(req.body.phone || '').replace(/\D/g, '');
+/* PAIRING API */
+
+app.post("/pair", async (req, res) => {
+    const phone = String(
+        req.body.phone || ""
+    ).replace(/\D/g, "");
 
     if (phone.length < 10) {
         return res.status(400).json({
-            error: 'Invalid phone number'
+            error: "Invalid phone number"
         });
     }
 
     const id = `user_${phone}`;
 
     try {
+        // Cancel any previous pairing attempt.
         if (pendingPairings.has(id)) {
             const pending = pendingPairings.get(id);
 
@@ -568,33 +844,44 @@ app.post('/pair', async (req, res) => {
             pendingPairings.delete(id);
 
             pending.reject(
-                new Error('Superseded by a new pairing request')
+                new Error(
+                    "Superseded by a new pairing request"
+                )
             );
         }
 
         destroySocket(id);
 
-        await new Promise(resolve => setTimeout(resolve, 1500));
+        await new Promise(resolve =>
+            setTimeout(resolve, 1500)
+        );
 
         deleteSessionFiles(id);
 
-        console.log(`⏳ Creating session for ${phone}...`);
+        console.log(
+            `⏳ Creating session for ${phone}...`
+        );
 
-        const codePromise = new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => {
-                pendingPairings.delete(id);
-                reject(
-                    new Error('Timed out waiting for WhatsApp. Try again.')
-                );
-            }, 45000);
+        const codePromise = new Promise(
+            (resolve, reject) => {
+                const timeout = setTimeout(() => {
+                    pendingPairings.delete(id);
 
-            pendingPairings.set(id, {
-                resolve,
-                reject,
-                phone,
-                timeout
-            });
-        });
+                    reject(
+                        new Error(
+                            "Timed out waiting for WhatsApp. Try again."
+                        )
+                    );
+                }, 45000);
+
+                pendingPairings.set(id, {
+                    resolve,
+                    reject,
+                    phone,
+                    timeout
+                });
+            }
+        );
 
         codePromise.catch(() => {});
 
@@ -607,7 +894,10 @@ app.post('/pair', async (req, res) => {
             code
         });
     } catch (error) {
-        console.error('❌ Error in /pair:', error.message);
+        console.error(
+            "❌ Error in /pair:",
+            error.message
+        );
 
         pendingPairings.delete(id);
         destroySocket(id);
@@ -620,32 +910,41 @@ app.post('/pair', async (req, res) => {
     }
 });
 
-// Health check.
-app.get('/health', (req, res) => {
-    res.send('OK');
+/* HEALTH CHECK */
+
+app.get("/health", (req, res) => {
+    res.send("OK");
 });
 
-// Import SESSION_ID values.
+/* SESSION ID IMPORT */
+
 function importSessionIds() {
     const raw = process.env.SESSION_ID;
 
     if (!raw) return;
 
-    for (const piece of raw.split(/[\s,]+/).filter(Boolean)) {
+    for (const piece of raw
+        .split(/[\s,]+/)
+        .filter(Boolean)
+    ) {
         try {
             const json = Buffer.from(
-                piece.replace(/^PRIMACY-SPX:~/, ''),
-                'base64'
-            ).toString('utf8');
+                piece.replace(/^PRIMACY-SPX:~/, ""),
+                "base64"
+            ).toString("utf8");
 
             const creds = JSON.parse(json);
 
-            const number = String(creds?.me?.id || '')
-                .split('@')[0]
-                .split(':')[0];
+            const number = String(
+                creds?.me?.id || ""
+            )
+                .split("@")[0]
+                .split(":")[0];
 
             if (!/^\d{8,}$/.test(number)) {
-                throw new Error('No phone number inside session ID');
+                throw new Error(
+                    "No phone number inside session ID"
+                );
             }
 
             const directory = path.join(
@@ -653,40 +952,63 @@ function importSessionIds() {
                 `user_${number}`
             );
 
-            if (!fs.existsSync(path.join(directory, 'creds.json'))) {
-                fs.mkdirSync(directory, { recursive: true });
+            const credsFile = path.join(
+                directory,
+                "creds.json"
+            );
+
+            if (!fs.existsSync(credsFile)) {
+                fs.mkdirSync(directory, {
+                    recursive: true
+                });
 
                 fs.writeFileSync(
-                    path.join(directory, 'creds.json'),
+                    credsFile,
                     json
                 );
 
-                console.log(`🔑 Imported SESSION_ID for ${number}`);
+                console.log(
+                    `🔑 Imported SESSION_ID for ${number}`
+                );
             }
         } catch (error) {
             console.log(
-                '⚠️ Could not read SESSION_ID:',
+                "⚠️ Could not read SESSION_ID:",
                 error.message
             );
         }
     }
 }
 
-// Restore saved sessions.
+/* RESTORE SAVED SESSIONS */
+
 async function restoreSessions() {
     try {
         importSessionIds();
 
-        if (!fs.existsSync(SESSION_ROOT)) return;
+        if (!fs.existsSync(SESSION_ROOT)) {
+            return;
+        }
 
-        for (const directory of fs.readdirSync(SESSION_ROOT)) {
-            const match = directory.match(/^user_(\d{8,})$/);
+        for (const directory of fs.readdirSync(
+            SESSION_ROOT
+        )) {
+            const match = directory.match(
+                /^user_(\d{8,})$/
+            );
 
-            if (!match || sessions.has(directory)) continue;
+            if (!match || sessions.has(directory)) {
+                continue;
+            }
 
-            console.log(`♻️ Restoring session ${directory}`);
+            console.log(
+                `♻️ Restoring session ${directory}`
+            );
 
-            await createSession(directory, match[1]).catch(error => {
+            await createSession(
+                directory,
+                match[1]
+            ).catch(error => {
                 console.error(
                     `Restore failed for ${directory}:`,
                     error.message
@@ -694,15 +1016,20 @@ async function restoreSessions() {
             });
         }
     } catch (error) {
-        console.error('Restore error:', error.message);
+        console.error(
+            "Restore error:",
+            error.message
+        );
     }
 }
+
+/* START SERVER */
 
 app.listen(PORT, () => {
     console.log(
         chalk.green(
-            figlet.textSync('PRIMACY SPX', {
-                font: 'Standard'
+            figlet.textSync("PRIMACY SPX", {
+                font: "Standard"
             })
         )
     );
@@ -714,16 +1041,20 @@ app.listen(PORT, () => {
     );
 
     console.log(
-        '📦 Loaded ' + new Set(commands.values()).size + ' commands'
+        "📦 Loaded " +
+        new Set(commands.values()).size +
+        " commands"
     );
 
     restoreSessions();
 });
 
-process.on('uncaughtException', error => {
-    console.error('Uncaught:', error);
+/* PROCESS ERROR HANDLERS */
+
+process.on("uncaughtException", error => {
+    console.error("Uncaught:", error);
 });
 
-process.on('unhandledRejection', error => {
-    console.error('Rejection:', error);
+process.on("unhandledRejection", error => {
+    console.error("Rejection:", error);
 });
