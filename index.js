@@ -1,8 +1,6 @@
 
 "use strict";
 
-globalThis.crypto = require("node:crypto").webcrypto;
-
 // Suppress sensitive Baileys session logs.
 const SENSITIVE_LOG =
     /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
@@ -254,7 +252,7 @@ async function createSession(id, phone) {
     // Save authentication credentials.
     sock.ev.on("creds.update", saveCreds);
 
-    // Attach legacy vendor event handlers.
+    // Attach migrated event handlers.
     attachVendorEvents(sock);
 
     /* PAIRING CODE */
