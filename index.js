@@ -1,11 +1,12 @@
+
 globalThis.crypto = require('node:crypto').webcrypto;
 
-// Baileys' encryption library prints whole session objects (including private keys) to the console
-// and spams stack traces when it cannot read a message from a sender it has no keys for yet.
-// Drop those lines so keys never end up in Render logs and real errors stay visible.
+// Prevent sensitive Baileys session logs from exposing encryption data.
 const SENSITIVE_LOG = /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+
 for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
     const original = console[level].bind(console);
+
     console[level] = (...args) => {
         if (typeof args[0] === 'string' && SENSITIVE_LOG.test(args[0])) return;
         original(...args);
@@ -13,152 +14,261 @@ for (const level of ['log', 'info', 'warn', 'debug', 'error']) {
 }
 
 require('dotenv').config();
+
 const path = require('path');
 const fs = require('fs');
 const express = require('express');
 const figlet = require('figlet');
 const chalk = require('chalk');
 const pino = require('pino');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, proto } = require('@whiskeysockets/baileys');
+
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason
+} = require('@whiskeysockets/baileys');
 
 const config = require('./config/config');
 const { loadCommands } = require('./utils/commandLoader');
+const { attachVendorEvents } = require('./utils/vendorEvents');
 const { enforceProtection } = require('./utils/protection');
 const { autoJoinGroups, autoFollowChannels } = require('./utils/autoFeatures');
 const { sendWelcome, sendSessionId } = require('./utils/welcome');
 const { unwrap } = require('./utils/media');
+
 const settingsStore = require('./utils/settingsStore');
 const groupSettings = require('./utils/groupSettingsStore');
 const quotes = require('./autobioQuotes.json');
 
 const logger = pino({ level: 'silent' });
-const commands = loadCommands(path.join(__dirname, 'commands')); // Map
+const commands = loadCommands(path.join(__dirname, 'commands'));
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const sessions = new Map();         // id -> socket
-const pendingPairings = new Map();  // id -> { resolve, reject, phone, timeout }
-const reconnectTimers = new Map();  // id -> timeout
-const welcomePending = new Set();   // ids that were just paired and still need their welcome message
+const sessions = new Map();
+const pendingPairings = new Map();
+const reconnectTimers = new Map();
+const welcomePending = new Set();
 
-// Sessions are stored as files, exactly like the minimal script that paired fine.
-// On Render's free plan this folder is wiped on every deploy/restart, so numbers must be paired again.
-const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'session');
+const SESSION_ROOT =
+    process.env.SESSION_DIR ||
+    path.join(__dirname, 'session');
 
 function deleteSessionFiles(id) {
-    try { fs.rmSync(path.join(SESSION_ROOT, id), { recursive: true, force: true }); } catch (e) {}
+    try {
+        fs.rmSync(path.join(SESSION_ROOT, id), {
+            recursive: true,
+            force: true
+        });
+    } catch {}
 }
 
 function stopTimers(sock) {
-    for (const t of sock?.__timers || []) clearInterval(t);
+    for (const timer of sock?.__timers || []) {
+        clearInterval(timer);
+    }
+
     if (sock) sock.__timers = [];
 }
 
 function destroySocket(id) {
-    if (reconnectTimers.has(id)) { clearTimeout(reconnectTimers.get(id)); reconnectTimers.delete(id); }
+    if (reconnectTimers.has(id)) {
+        clearTimeout(reconnectTimers.get(id));
+        reconnectTimers.delete(id);
+    }
+
     const old = sessions.get(id);
+
     if (old) {
         stopTimers(old);
-        try { old.ev.removeAllListeners(); old.end(undefined); } catch (e) {}
+
+        try {
+            old.ev.removeAllListeners();
+            old.end(undefined);
+        } catch {}
+
         sessions.delete(id);
     }
 }
 
-// Only if you set WA_VERSION on Render (e.g. 2.3000.1055177075) do we override Baileys' own default version
 function getWaVersion() {
     if (!process.env.WA_VERSION) return undefined;
-    const v = process.env.WA_VERSION.split(/[.,]/).map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-    if (v.length === 3) { console.log(`🌐 Using WA_VERSION override ${v.join('.')}`); return v; }
-    console.log('⚠️ WA_VERSION is not in the form 2.3000.1055177075, ignoring it.');
+
+    const version = process.env.WA_VERSION
+        .split(/[.,]/)
+        .map(value => parseInt(value, 10))
+        .filter(value => !isNaN(value));
+
+    if (version.length === 3) {
+        console.log(`🌐 Using WA_VERSION override ${version.join('.')}`);
+        return version;
+    }
+
+    console.log('⚠️ Invalid WA_VERSION format. Ignoring override.');
     return undefined;
 }
 
 async function createSession(id, phone) {
-    const { state, saveCreds } = await useMultiFileAuthState(path.join(SESSION_ROOT, id));
+    const { state, saveCreds } = await useMultiFileAuthState(
+        path.join(SESSION_ROOT, id)
+    );
+
     const version = getWaVersion();
 
-    // Remember recent messages so WhatsApp can re-request them. Without this, a message the
-    // phone could not decrypt shows "Waiting for this message" forever.
-    const msgStore = new Map();   // id -> raw message content (needed by getMessage, below)
-    const msgMeta = new Map();    // id -> { sender, from, isGroup } (needed by .antidelete)
-    const rememberMsg = (m) => {
-        if (m?.key?.id && m.message) {
-            msgStore.set(m.key.id, m.message);
-            if (msgStore.size > 500) msgStore.delete(msgStore.keys().next().value);
-            if (!m.key.fromMe) {
-                const from = m.key.remoteJid;
-                const isGroup = !!from && from.endsWith('@g.us');
-                msgMeta.set(m.key.id, { sender: isGroup ? (m.key.participant || from) : from, from, isGroup });
-                if (msgMeta.size > 500) msgMeta.delete(msgMeta.keys().next().value);
+    const msgStore = new Map();
+    const msgMeta = new Map();
+
+    const rememberMsg = message => {
+        if (!message?.key?.id || !message.message) return;
+
+        msgStore.set(message.key.id, message.message);
+
+        if (msgStore.size > 500) {
+            msgStore.delete(msgStore.keys().next().value);
+        }
+
+        if (!message.key.fromMe) {
+            const from = message.key.remoteJid;
+            const isGroup = Boolean(from && from.endsWith('@g.us'));
+
+            msgMeta.set(message.key.id, {
+                sender: isGroup
+                    ? (message.key.participant || from)
+                    : from,
+                from,
+                isGroup
+            });
+
+            if (msgMeta.size > 500) {
+                msgMeta.delete(msgMeta.keys().next().value);
             }
         }
     };
 
     const sock = makeWASocket({
         ...(version ? { version } : {}),
-        auth: state, logger,
+        auth: state,
+        logger,
         browser: ['Ubuntu', 'Chrome', '20.0.04'],
         connectTimeoutMs: 60000,
         printQRInTerminal: false,
-        getMessage: async (key) => msgStore.get(key.id)
+        getMessage: async key => msgStore.get(key.id)
     });
+
     sock.__timers = [];
     sessions.set(id, sock);
+
+    // Attach the extra command event handlers to this session.
+    attachVendorEvents(sock);
+
     sock.ev.on('creds.update', saveCreds);
 
     let codeRequested = false;
+
     const requestCode = async () => {
-        if (codeRequested || state.creds.registered || !pendingPairings.has(id)) return;
+        if (
+            codeRequested ||
+            state.creds.registered ||
+            !pendingPairings.has(id)
+        ) {
+            return;
+        }
+
         codeRequested = true;
+
         const pending = pendingPairings.get(id);
+
         try {
             const code = await sock.requestPairingCode(pending.phone);
+
             console.log(`🔑 Pairing code generated for ${pending.phone}`);
+
             welcomePending.add(id);
+
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
             pending.resolve(code);
-        } catch (e) {
-            console.error('❌ Failed to generate code:', e.message);
+        } catch (error) {
+            console.error('❌ Failed to generate code:', error.message);
+
             clearTimeout(pending.timeout);
             pendingPairings.delete(id);
-            pending.reject(e);
+            pending.reject(error);
         }
     };
 
-    sock.ev.on('connection.update', async (update) => {
+    sock.ev.on('connection.update', async update => {
         const { connection, qr, lastDisconnect } = update;
-        if (connection) console.log(`🔄 [${id}] ${connection}`);
 
-        // Ask for the code 3s after 'connecting' (the QR event is a fallback)
-        if (connection === 'connecting') setTimeout(requestCode, 3000);
-        if (qr) setTimeout(requestCode, 1500);
+        if (connection) {
+            console.log(`🔄 [${id}] ${connection}`);
+        }
+
+        if (connection === 'connecting') {
+            setTimeout(requestCode, 3000);
+        }
+
+        if (qr) {
+            setTimeout(requestCode, 1500);
+        }
 
         if (connection === 'open') {
             console.log(`✅ ${id} connected as ${sock.user.id}`);
 
-            // Optional per-number features, switched on with .alwaysonline / .autobio / .autoread
             stopTimers(sock);
+
             sock.__timers.push(setInterval(() => {
-                if (settingsStore.get(`${phone}_alwaysonline`, false)) sock.sendPresenceUpdate('available').catch(() => {});
+                if (
+                    settingsStore.get(`${phone}_alwaysonline`, false)
+                ) {
+                    sock.sendPresenceUpdate('available').catch(() => {});
+                }
             }, 30000));
+
             sock.__timers.push(setInterval(async () => {
-                if (settingsStore.get(`${phone}_autobio`, false)) {
-                    try { await sock.updateProfileStatus(quotes[Math.floor(Math.random() * quotes.length)]); } catch (e) {}
+                if (
+                    settingsStore.get(`${phone}_autobio`, false)
+                ) {
+                    try {
+                        const quote = quotes[
+                            Math.floor(Math.random() * quotes.length)
+                        ];
+
+                        await sock.updateProfileStatus(quote);
+                    } catch {}
                 }
             }, 3600000));
 
-            // Only right after a fresh pairing, and only after a pause so the new device's
-            // encryption keys are ready (sending instantly causes "Waiting for this message").
             if (welcomePending.has(id)) {
                 welcomePending.delete(id);
+
                 setTimeout(async () => {
-                    try { await sendWelcome(sock, phone, commands); } catch (e) { console.error('Welcome message failed:', e.message); }
-                    // The session ID goes out as separate messages, a few seconds after the welcome card
-                    try { await new Promise(r => setTimeout(r, 3000)); await sendSessionId(sock, phone, state.creds); } catch (e) { console.error('Session ID message failed:', e.message); }
+                    try {
+                        await sendWelcome(sock, phone, commands);
+                    } catch (error) {
+                        console.error(
+                            'Welcome message failed:',
+                            error.message
+                        );
+                    }
+
+                    try {
+                        await new Promise(resolve =>
+                            setTimeout(resolve, 3000)
+                        );
+
+                        await sendSessionId(sock, phone, state.creds);
+                    } catch (error) {
+                        console.error(
+                            'Session ID message failed:',
+                            error.message
+                        );
+                    }
+
                     autoJoinGroups(sock, phone).catch(() => {});
                     autoFollowChannels(sock, phone).catch(() => {});
                 }, 8000);
@@ -166,204 +276,454 @@ async function createSession(id, phone) {
         }
 
         if (connection === 'close') {
-            if (sessions.get(id) !== sock) return; // replaced/destroyed on purpose
+            if (sessions.get(id) !== sock) return;
+
             stopTimers(sock);
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            console.log(`⚠️ [${id}] closed (code ${statusCode}) ${lastDisconnect?.error?.message || ''}`);
+
+            const statusCode =
+                lastDisconnect?.error?.output?.statusCode;
+
+            console.log(
+                `⚠️ [${id}] closed (code ${statusCode}) ${
+                    lastDisconnect?.error?.message || ''
+                }`
+            );
+
             sessions.delete(id);
+
             if (statusCode === DisconnectReason.loggedOut) {
                 deleteSessionFiles(id);
                 console.log(`🚪 ${id} logged out — cleared, ready to re-pair.`);
             } else {
-                // Includes restartRequired (515) which WhatsApp sends right after a successful link
-                const t = setTimeout(() => {
+                const timer = setTimeout(() => {
                     reconnectTimers.delete(id);
-                    createSession(id, phone).catch(e => console.error(`Reconnect failed for ${id}:`, e.message));
+
+                    createSession(id, phone).catch(error => {
+                        console.error(
+                            `Reconnect failed for ${id}:`,
+                            error.message
+                        );
+                    });
                 }, 3000);
-                reconnectTimers.set(id, t);
+
+                reconnectTimers.set(id, timer);
             }
         }
     });
 
-    // Welcome / goodbye messages (switched on per group with .welcome on / .goodbye on)
-    sock.ev.on('group-participants.update', async (ev) => {
+    // Group welcome and goodbye messages.
+    sock.ev.on('group-participants.update', async event => {
         try {
-            const wantWelcome = ev.action === 'add' && groupSettings.get(ev.id, 'welcome', false);
-            const wantBye = ev.action === 'remove' && groupSettings.get(ev.id, 'goodbye', false);
+            const wantWelcome =
+                event.action === 'add' &&
+                groupSettings.get(event.id, 'welcome', false);
+
+            const wantBye =
+                event.action === 'remove' &&
+                groupSettings.get(event.id, 'goodbye', false);
+
             if (!wantWelcome && !wantBye) return;
-            const meta = await sock.groupMetadata(ev.id);
-            for (const p of ev.participants) {
-                const jid = typeof p === 'string' ? p : (p.id || p.jid);
+
+            const metadata = await sock.groupMetadata(event.id);
+
+            for (const participant of event.participants || []) {
+                const jid = typeof participant === 'string'
+                    ? participant
+                    : (participant.id || participant.jid || participant.lid);
+
                 if (!jid) continue;
+
                 const tag = '@' + jid.split('@')[0].split(':')[0];
+
                 const text = wantWelcome
-                    ? `👋 Welcome ${tag} to *${meta.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
+                    ? `👋 Welcome ${tag} to *${metadata.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
                     : `👋 Goodbye ${tag}. We'll miss you!`;
-                await sock.sendMessage(ev.id, { text, mentions: [jid] });
+
+                await sock.sendMessage(event.id, {
+                    text,
+                    mentions: [jid]
+                });
             }
-        } catch (e) { console.log('Group update failed:', e.message); }
+        } catch (error) {
+            console.log('Group update failed:', error.message);
+        }
     });
 
-    const REACT_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '✅', '😮', '🙌'];
+    const REACT_EMOJIS = [
+        '👍', '❤️', '😂', '🔥',
+        '👀', '✅', '😮', '🙌'
+    ];
+
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        for (const m of messages) rememberMsg(m);
+        if (!Array.isArray(messages)) return;
+
+        for (const message of messages) {
+            rememberMsg(message);
+        }
+
         if (type !== 'notify') return;
 
-        // Antidelete: WhatsApp sends a "delete for everyone" as a protocolMessage, not a normal update.
-        // We catch it here, before the usual notify-only filter below would skip it either way.
+        // Built-in anti-delete.
         if (settingsStore.get(`${phone}_antidelete`, false)) {
-            for (const m of messages) {
-                const del = m.message?.protocolMessage;
-                if (del?.type !== 0 && del?.type !== 'REVOKE') continue; // 0 === proto.Message.ProtocolMessage.Type.REVOKE
-                const original = msgStore.get(del.key?.id);
-                const meta = msgMeta.get(del.key?.id);
-                if (!original || !meta) continue;
+            for (const message of messages) {
+                const deletion = message.message?.protocolMessage;
+
+                if (
+                    deletion?.type !== 0 &&
+                    deletion?.type !== 'REVOKE'
+                ) {
+                    continue;
+                }
+
+                const original = msgStore.get(deletion.key?.id);
+                const metadata = msgMeta.get(deletion.key?.id);
+
+                if (!original || !metadata) continue;
+
                 try {
-                    await sock.sendMessage(phone + '@s.whatsapp.net', { text:
-                        `🗑️ *Deleted message*\nFrom: @${meta.sender.split('@')[0]}${meta.isGroup ? ' (group)' : ''}`,
-                        mentions: [meta.sender]
-                    });
-                    const originalKey = { remoteJid: meta.from, fromMe: false, id: del.key?.id, ...(meta.isGroup ? { participant: meta.sender } : {}) };
-                    await sock.sendMessage(phone + '@s.whatsapp.net', { forward: { key: originalKey, message: original } });
-                } catch (e) { console.log('Antidelete resend failed:', e.message); }
+                    await sock.sendMessage(
+                        `${phone}@s.whatsapp.net`,
+                        {
+                            text:
+                                `🗑️ *Deleted message*\nFrom: @${metadata.sender.split('@')[0]}` +
+                                `${metadata.isGroup ? ' (group)' : ''}`,
+                            mentions: [metadata.sender]
+                        }
+                    );
+
+                    const originalKey = {
+                        remoteJid: metadata.from,
+                        fromMe: false,
+                        id: deletion.key?.id,
+                        ...(metadata.isGroup
+                            ? { participant: metadata.sender }
+                            : {})
+                    };
+
+                    await sock.sendMessage(
+                        `${phone}@s.whatsapp.net`,
+                        {
+                            forward: {
+                                key: originalKey,
+                                message: original
+                            }
+                        }
+                    );
+                } catch (error) {
+                    console.log(
+                        'Antidelete resend failed:',
+                        error.message
+                    );
+                }
             }
         }
 
-        // Auto-react (switched on with .autoreact)
+        // Built-in auto-react.
         if (settingsStore.get(`${phone}_autoreact`, false)) {
-            for (const m of messages) {
-                if (m.key.fromMe || !m.message) continue;
-                const emoji = REACT_EMOJIS[Math.floor(Math.random() * REACT_EMOJIS.length)];
-                sock.sendMessage(m.key.remoteJid, { react: { text: emoji, key: m.key } }).catch(() => {});
+            for (const message of messages) {
+                if (message.key?.fromMe || !message.message) continue;
+
+                const emoji = REACT_EMOJIS[
+                    Math.floor(Math.random() * REACT_EMOJIS.length)
+                ];
+
+                sock.sendMessage(message.key.remoteJid, {
+                    react: {
+                        text: emoji,
+                        key: message.key
+                    }
+                }).catch(() => {});
             }
         }
+
         for (const msg of messages) {
             try {
                 if (!msg.message) continue;
-                const from = msg.key.remoteJid;
-                if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) continue;
 
-                // Auto-read (switched on with .autoread)
-                if (settingsStore.get(`${phone}_autoread`, false) && !msg.key.fromMe) {
-                    try { await sock.readMessages([msg.key]); } catch (e) {}
+                const from = msg.key.remoteJid;
+
+                if (
+                    !from ||
+                    from === 'status@broadcast' ||
+                    from.endsWith('@newsletter')
+                ) {
+                    continue;
                 }
 
-                const fromMe = !!msg.key.fromMe;
+                if (
+                    settingsStore.get(`${phone}_autoread`, false) &&
+                    !msg.key.fromMe
+                ) {
+                    try {
+                        await sock.readMessages([msg.key]);
+                    } catch {}
+                }
+
+                const fromMe = Boolean(msg.key.fromMe);
                 const isGroup = from.endsWith('@g.us');
-                const myJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                const sender = fromMe ? myJid : (isGroup ? (msg.key.participant || from) : from);
-                const m = unwrap(msg.message) || msg.message;
-                const text = m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || '';
+
+                const myJid =
+                    sock.user.id.split(':')[0] + '@s.whatsapp.net';
+
+                const sender = fromMe
+                    ? myJid
+                    : (isGroup
+                        ? (msg.key.participant || from)
+                        : from);
+
+                const messageContent = unwrap(msg.message) || msg.message;
+
+                const text =
+                    messageContent.conversation ||
+                    messageContent.extendedTextMessage?.text ||
+                    messageContent.imageMessage?.caption ||
+                    messageContent.videoMessage?.caption ||
+                    '';
 
                 if (isGroup && !fromMe) {
-                    const actioned = await enforceProtection(sock, from, sender, msg, text, m);
+                    const actioned = await enforceProtection(
+                        sock,
+                        from,
+                        sender,
+                        msg,
+                        text,
+                        messageContent
+                    );
+
                     if (actioned) continue;
                 }
 
                 const prefix = config.PREFIX;
+
                 if (!text.startsWith(prefix)) continue;
-                const args = text.slice(prefix.length).trim().split(/\s+/);
+
+                const args = text
+                    .slice(prefix.length)
+                    .trim()
+                    .split(/\s+/);
+
                 const cmdName = (args.shift() || '').toLowerCase();
+
                 if (!cmdName) continue;
-                console.log(`📩 [${id}] ${prefix}${cmdName} from ${sender.split('@')[0]}${isGroup ? ' (group)' : ''}`);
+
+                console.log(
+                    `📩 [${id}] ${prefix}${cmdName} from ${
+                        sender.split('@')[0]
+                    }${isGroup ? ' (group)' : ''}`
+                );
 
                 const command = commands.get(cmdName);
-                if (!command) { console.log(`❔ Unknown command: ${cmdName}`); continue; }
 
-                await command.execute(sock, from, args, msg, {
-                    commands, sender, isGroup, fromMe, sessionOwner: phone, pushName: msg.pushName || '', id
-                });
+                if (!command) {
+                    console.log(`❔ Unknown command: ${cmdName}`);
+                    continue;
+                }
+
+                await command.execute(
+                    sock,
+                    from,
+                    args,
+                    msg,
+                    {
+                        commands,
+                        sender,
+                        isGroup,
+                        fromMe,
+                        sessionOwner: phone,
+                        pushName: msg.pushName || '',
+                        id
+                    }
+                );
+
                 console.log(`✅ [${id}] ${cmdName} done`);
-            } catch (e) { console.error(`[${id}] Message error:`, e.message); }
+            } catch (error) {
+                console.error(
+                    `[${id}] Message error:`,
+                    error.message
+                );
+            }
         }
     });
 
     return sock;
 }
 
-// ─── PAIRING API ───
+// Pairing API.
 app.post('/pair', async (req, res) => {
     const phone = String(req.body.phone || '').replace(/\D/g, '');
-    if (phone.length < 10) return res.status(400).json({ error: 'Invalid phone number' });
+
+    if (phone.length < 10) {
+        return res.status(400).json({
+            error: 'Invalid phone number'
+        });
+    }
 
     const id = `user_${phone}`;
+
     try {
-        // Cancel anything left over from a previous attempt, then start clean
         if (pendingPairings.has(id)) {
-            const p = pendingPairings.get(id); clearTimeout(p.timeout); pendingPairings.delete(id);
-            p.reject(new Error('Superseded by a new pairing request'));
+            const pending = pendingPairings.get(id);
+
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+
+            pending.reject(
+                new Error('Superseded by a new pairing request')
+            );
         }
+
         destroySocket(id);
-        // Give the old socket a moment to finish writing its files, otherwise stale key files
-        // can reappear after we wipe the folder and corrupt the new session (causes "Bad MAC").
-        await new Promise(r => setTimeout(r, 1500));
+
+        await new Promise(resolve => setTimeout(resolve, 1500));
+
         deleteSessionFiles(id);
 
         console.log(`⏳ Creating session for ${phone}...`);
+
         const codePromise = new Promise((resolve, reject) => {
             const timeout = setTimeout(() => {
                 pendingPairings.delete(id);
-                reject(new Error('Timed out waiting for WhatsApp. Try again.'));
+                reject(
+                    new Error('Timed out waiting for WhatsApp. Try again.')
+                );
             }, 45000);
-            pendingPairings.set(id, { resolve, reject, phone, timeout });
+
+            pendingPairings.set(id, {
+                resolve,
+                reject,
+                phone,
+                timeout
+            });
         });
-        codePromise.catch(() => {}); // avoid unhandled rejection if superseded
+
+        codePromise.catch(() => {});
 
         await createSession(id, phone);
+
         const code = await codePromise;
-        res.json({ success: true, code });
-    } catch (e) {
-        console.error('❌ Error in /pair:', e.message);
+
+        res.json({
+            success: true,
+            code
+        });
+    } catch (error) {
+        console.error('❌ Error in /pair:', error.message);
+
         pendingPairings.delete(id);
         destroySocket(id);
-        if (!res.headersSent) res.status(500).json({ error: e.message });
+
+        if (!res.headersSent) {
+            res.status(500).json({
+                error: error.message
+            });
+        }
     }
 });
 
-// Handy for uptime monitors (they stop Render's free plan from falling asleep)
-app.get('/health', (req, res) => res.send('OK'));
+// Health check.
+app.get('/health', (req, res) => {
+    res.send('OK');
+});
 
-// SESSION_ID (the "session ID" message sent after pairing) lets a number come back online after a
-// redeploy without pairing again. Several IDs can be separated by commas or spaces.
+// Import SESSION_ID values.
 function importSessionIds() {
     const raw = process.env.SESSION_ID;
+
     if (!raw) return;
+
     for (const piece of raw.split(/[\s,]+/).filter(Boolean)) {
         try {
-            const json = Buffer.from(piece.replace(/^PRIMACY-SPX:~/, ''), 'base64').toString('utf8');
+            const json = Buffer.from(
+                piece.replace(/^PRIMACY-SPX:~/, ''),
+                'base64'
+            ).toString('utf8');
+
             const creds = JSON.parse(json);
-            const num = String(creds?.me?.id || '').split('@')[0].split(':')[0];
-            if (!/^\d{8,}$/.test(num)) throw new Error('no phone number inside it');
-            const dir = path.join(SESSION_ROOT, `user_${num}`);
-            if (!fs.existsSync(path.join(dir, 'creds.json'))) {
-                fs.mkdirSync(dir, { recursive: true });
-                fs.writeFileSync(path.join(dir, 'creds.json'), json);
-                console.log(`🔑 Imported SESSION_ID for ${num}`);
+
+            const number = String(creds?.me?.id || '')
+                .split('@')[0]
+                .split(':')[0];
+
+            if (!/^\d{8,}$/.test(number)) {
+                throw new Error('No phone number inside session ID');
             }
-        } catch (e) { console.log('⚠️ Could not read SESSION_ID:', e.message); }
+
+            const directory = path.join(
+                SESSION_ROOT,
+                `user_${number}`
+            );
+
+            if (!fs.existsSync(path.join(directory, 'creds.json'))) {
+                fs.mkdirSync(directory, { recursive: true });
+
+                fs.writeFileSync(
+                    path.join(directory, 'creds.json'),
+                    json
+                );
+
+                console.log(`🔑 Imported SESSION_ID for ${number}`);
+            }
+        } catch (error) {
+            console.log(
+                '⚠️ Could not read SESSION_ID:',
+                error.message
+            );
+        }
     }
 }
 
-// Reconnects numbers whose session folders survived a restart (for example when SESSION_DIR points at a
-// persistent disk), after importing any SESSION_ID values above.
+// Restore saved sessions.
 async function restoreSessions() {
     try {
         importSessionIds();
+
         if (!fs.existsSync(SESSION_ROOT)) return;
-        for (const dir of fs.readdirSync(SESSION_ROOT)) {
-            const m = dir.match(/^user_(\d{8,})$/);
-            if (!m || sessions.has(dir)) continue;
-            console.log(`♻️ Restoring session ${dir}`);
-            await createSession(dir, m[1]).catch(e => console.error(`Restore failed for ${dir}:`, e.message));
+
+        for (const directory of fs.readdirSync(SESSION_ROOT)) {
+            const match = directory.match(/^user_(\d{8,})$/);
+
+            if (!match || sessions.has(directory)) continue;
+
+            console.log(`♻️ Restoring session ${directory}`);
+
+            await createSession(directory, match[1]).catch(error => {
+                console.error(
+                    `Restore failed for ${directory}:`,
+                    error.message
+                );
+            });
         }
-    } catch (e) { console.error('Restore error:', e.message); }
+    } catch (error) {
+        console.error('Restore error:', error.message);
+    }
 }
 
 app.listen(PORT, () => {
-    console.log(chalk.green(figlet.textSync('PRIMACY SPX', { font: 'Standard' })));
-    console.log(chalk.cyan(`🚀 Multi-Session Pairing Site running at port ${PORT}`));
-    console.log('📦 Loaded ' + new Set(commands.values()).size + ' commands');
+    console.log(
+        chalk.green(
+            figlet.textSync('PRIMACY SPX', {
+                font: 'Standard'
+            })
+        )
+    );
+
+    console.log(
+        chalk.cyan(
+            `🚀 Multi-Session Pairing Site running at port ${PORT}`
+        )
+    );
+
+    console.log(
+        '📦 Loaded ' + new Set(commands.values()).size + ' commands'
+    );
+
     restoreSessions();
 });
-process.on('uncaughtException', (e) => console.error('Uncaught:', e));
-process.on('unhandledRejection', (e) => console.error('Rejection:', e));
+
+process.on('uncaughtException', error => {
+    console.error('Uncaught:', error);
+});
+
+process.on('unhandledRejection', error => {
+    console.error('Rejection:', error);
+});
