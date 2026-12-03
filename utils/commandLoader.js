@@ -1,3 +1,4 @@
+
 "use strict";
 
 const fs = require("fs");
@@ -5,6 +6,7 @@ const path = require("path");
 
 const settingsStore = require("./settingsStore");
 const { isOwner } = require("./auth");
+const config = require("../config/config");
 
 const commands = new Map();
 
@@ -21,7 +23,7 @@ function walkFiles(directory) {
 
     for (const item of fs.readdirSync(directory, {
         withFileTypes: true
-    })) {
+    }).sort((a, b) => a.name.localeCompare(b.name))) {
         const fullPath = path.join(directory, item.name);
 
         if (item.isDirectory()) {
@@ -74,12 +76,61 @@ function getCommandNames(command) {
         .filter(Boolean);
 }
 
-/* COMMAND REGISTRATION */
+/* COMMAND REGISTRATION AND MODE ENFORCEMENT */
+
+function applyModeGuard(command) {
+    if (command.__primacyModeGuard) return command;
+
+    const originalExecute = command.execute;
+
+    command.execute = async function (sock, from, args, msg, extra = {}) {
+        const sessionOwner = String(extra.sessionOwner || "").replace(/\D/g, "");
+        const sender = extra.sender || msg?.key?.participant || msg?.key?.remoteJid || "";
+        const fromMe = Boolean(extra.fromMe || msg?.key?.fromMe);
+
+        const ownerStatus = Boolean(isOwner(sender, {
+            ...extra,
+            fromMe,
+            sessionOwner
+        }));
+
+        let mode = String(
+            sessionOwner
+                ? settingsStore.get(`${sessionOwner}_mode`, config.MODE || "PUBLIC")
+                : (config.MODE || "PUBLIC")
+        ).toLowerCase().trim();
+
+        if (mode === "pm") mode = "private";
+        if (!["public", "private", "group"].includes(mode)) mode = "public";
+
+        const isGroup = Boolean(
+            extra.isGroup || String(from || "").endsWith("@g.us")
+        );
+
+        const allowed =
+            ownerStatus ||
+            mode === "public" ||
+            (mode === "group" && isGroup);
+
+        if (!allowed) return;
+
+        return originalExecute.call(this, sock, from, args, msg, extra);
+    };
+
+    Object.defineProperty(command, "__primacyModeGuard", {
+        value: true,
+        configurable: true
+    });
+
+    return command;
+}
 
 function registerCommand(command, isExtra = false) {
     if (!command || typeof command.execute !== "function") {
         return false;
     }
+
+    applyModeGuard(command);
 
     const names = getCommandNames(command);
 
@@ -155,10 +206,7 @@ function loadExtraConfig() {
     let config = {};
     let database = {};
 
-    // Load the compatibility configuration created in Step 1.
     const configPath = path.join(ROOT_DIR, "config", "index.js");
-
-    // Load the database compatibility bridge created in Step 2.
     const databasePath = path.join(ROOT_DIR, "database.js");
 
     try {
@@ -166,15 +214,10 @@ function loadExtraConfig() {
             delete require.cache[require.resolve(configPath)];
             config = require(configPath);
         } else {
-            console.error(
-                "[PRIMACY] config/index.js is missing."
-            );
+            console.error("[PRIMACY] config/index.js is missing.");
         }
     } catch (error) {
-        console.error(
-            "[PRIMACY] Extra command config error:",
-            error.message
-        );
+        console.error("[PRIMACY] Extra command config error:", error.message);
     }
 
     try {
@@ -182,15 +225,10 @@ function loadExtraConfig() {
             delete require.cache[require.resolve(databasePath)];
             database = require(databasePath);
         } else {
-            console.error(
-                "[PRIMACY] Root database.js is missing."
-            );
+            console.error("[PRIMACY] Root database.js is missing.");
         }
     } catch (error) {
-        console.error(
-            "[PRIMACY] Extra command database error:",
-            error.message
-        );
+        console.error("[PRIMACY] Extra command database error:", error.message);
     }
 
     return { config, database };
@@ -294,7 +332,6 @@ function getQuotedMessage(msg) {
 
     for (const type of messageTypes) {
         const quoted = message[type]?.contextInfo?.quotedMessage;
-
         if (quoted) return quoted;
     }
 
@@ -307,12 +344,10 @@ function getQuotedMessage(msg) {
 
     for (const wrapper of wrappers) {
         const nested = message[wrapper]?.message;
-
         if (!nested) continue;
 
         for (const type of messageTypes) {
             const quoted = nested[type]?.contextInfo?.quotedMessage;
-
             if (quoted) return quoted;
         }
     }
@@ -462,7 +497,15 @@ function adaptExtraCommand(command, config, database) {
             ? settingsStore.get(`${sessionOwner}_mode`, "public")
             : "public";
 
-        if (mode === "private" && !fromMe && !ownerStatus) {
+        const normalizedMode = String(mode || "public").toLowerCase();
+
+        if (
+            !ownerStatus &&
+            (
+                normalizedMode === "private" ||
+                (normalizedMode === "group" && !isGroup)
+            )
+        ) {
             return;
         }
 
