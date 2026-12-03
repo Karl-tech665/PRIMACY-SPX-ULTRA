@@ -1,9 +1,9 @@
-
 "use strict";
 
 const { commands } = require("./commandLoader");
 const settingsStore = require("./settingsStore");
 const messageStore = require("./messageStore");
+const { applyStyle } = require("./style");
 
 const attachedSockets = new WeakSet();
 
@@ -469,6 +469,9 @@ function attachVendorEvents(sock) {
     if (!sock?.ev || attachedSockets.has(sock)) {
         return false;
     }
+
+    // Stylish replies with the "Powered by PRIME" footer.
+    applyStyle(sock);
 
     const adaptedCommands = getAdaptedCommands();
 
