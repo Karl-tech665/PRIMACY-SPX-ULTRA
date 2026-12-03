@@ -41,11 +41,13 @@ const figlet = require("figlet");
 const chalk = require("chalk");
 const pino = require("pino");
 
+const baileys = require("@whiskeysockets/baileys");
+
 const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason
-} = require("@whiskeysockets/baileys");
+} = baileys;
 
 const config = require("./config/config");
 
@@ -234,6 +236,77 @@ function getWaVersion() {
     return undefined;
 }
 
+// Resolves the WhatsApp Web version to announce. WhatsApp answers an
+// outdated version with "405 Connection Failure" right after the pairing
+// code is issued, so the bot looks up the current version itself instead
+// of trusting the (often stale) default bundled inside Baileys.
+// Order: WA_VERSION env override -> live lookup (cached) -> Baileys default.
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+const WA_VERSION_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function resolveWaVersion() {
+    const override = getWaVersion();
+
+    if (override) {
+        return override;
+    }
+
+    if (
+        cachedWaVersion &&
+        Date.now() - cachedWaVersionAt < WA_VERSION_TTL_MS
+    ) {
+        return cachedWaVersion;
+    }
+
+    const lookups = [
+        baileys.fetchLatestWaWebVersion,
+        baileys.fetchLatestBaileysVersion
+    ];
+
+    for (const lookup of lookups) {
+        if (typeof lookup !== "function") continue;
+
+        try {
+            const result = await Promise.race([
+                lookup(),
+                sleep(8000).then(() => {
+                    throw new Error("version lookup timed out");
+                })
+            ]);
+
+            if (
+                Array.isArray(result?.version) &&
+                result.version.length === 3 &&
+                result.isLatest !== false
+            ) {
+                cachedWaVersion = result.version;
+                cachedWaVersionAt = Date.now();
+
+                console.log(
+                    `🌐 WhatsApp Web version: ${result.version.join(".")}`
+                );
+
+                return cachedWaVersion;
+            }
+        } catch (error) {
+            console.log(
+                `⚠️ WhatsApp version lookup failed: ${error.message}`
+            );
+        }
+    }
+
+    console.log(
+        "⚠️ Could not look up the latest WhatsApp version; using Baileys default. " +
+        "If pairing closes with code 405, set WA_VERSION (example 2.3000.1035194821)."
+    );
+
+    return undefined;
+}
+
+// Consecutive 405 failures per session id.
+const failStreak = new Map();
+
 /* QR PAIRING HELPERS */
 
 function handleQrEvent(id, qr) {
@@ -354,7 +427,7 @@ async function createSession(id, phone) {
     const { state, saveCreds } =
         await useMultiFileAuthState(sessionDirectory);
 
-    const version = getWaVersion();
+    const version = await resolveWaVersion();
 
     // Local message cache used by Baileys getMessage.
     const msgStore = new Map();
@@ -575,6 +648,8 @@ async function createSession(id, phone) {
                     `✅ ${id} connected as ${sock.user.id}`
                 );
 
+                failStreak.delete(id);
+
                 // Fresh QR link: move it to a normal user_<number> session.
                 if (isQr) {
                     await promoteQrSession(id, sock);
@@ -694,6 +769,39 @@ async function createSession(id, phone) {
 
                 sessions.delete(id);
 
+                // 405 = WhatsApp refused this client (almost always an
+                // outdated version). Do not hammer it forever.
+                let reconnectDelay = 3000;
+
+                if (statusCode === 405) {
+                    const streak = (failStreak.get(id) || 0) + 1;
+                    failStreak.set(id, streak);
+
+                    // Force a fresh version lookup on the next attempt.
+                    cachedWaVersion = null;
+
+                    console.log(
+                        `⚠️ [${id}] WhatsApp refused the connection (405), attempt ${streak}. ` +
+                        "Refreshing the WhatsApp version..."
+                    );
+
+                    if (streak >= 5 && welcomePending.has(id)) {
+                        // A brand-new pairing that never worked: stop.
+                        welcomePending.delete(id);
+                        failStreak.delete(id);
+                        deleteSessionFiles(id);
+
+                        console.error(
+                            `❌ [${id}] Pairing abandoned after repeated 405 errors. ` +
+                            "Set WA_VERSION on your host to the current WhatsApp Web version and try again."
+                        );
+
+                        return;
+                    }
+
+                    reconnectDelay = Math.min(3000 * streak, 30000);
+                }
+
                 // A QR session that closes before being scanned (QR timed
                 // out) is simply discarded. After a scan WhatsApp closes
                 // the socket once with "restart required" - that one must
@@ -731,7 +839,7 @@ async function createSession(id, phone) {
                                 error.message
                             );
                         });
-                    }, 3000);
+                    }, reconnectDelay);
 
                     reconnectTimers.set(id, timer);
                 }
@@ -1127,6 +1235,7 @@ app.post("/pair", async (req, res) => {
         }
 
         destroySocket(id);
+        failStreak.delete(id);
 
         await new Promise(resolve =>
             setTimeout(resolve, 1500)
