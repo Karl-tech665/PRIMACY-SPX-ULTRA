@@ -1,7 +1,7 @@
-
 "use strict";
 
 const { isOwner } = require("../utils/auth");
+const config = require("../Config/config");
 
 const API_BASE = "https://baron0.com";
 const API_TIMEOUT_MS = 20000;
@@ -9,7 +9,6 @@ const API_TIMEOUT_MS = 20000;
 function normalizeNumber(value) {
     const number = String(value || "").replace(/\D/g, "");
 
-    // E.164 international number length.
     if (number.length < 8 || number.length > 15) {
         return null;
     }
@@ -125,19 +124,16 @@ module.exports = {
             }, { quoted: msg });
         }
 
-        const apiKey = process.env.BANCHECK_API_KEY;
+        const apiKey =
+            process.env.BANCHECK_API_KEY ||
+            config.BANCHECK_API_KEY;
 
-        if (!apiKey) {
+        if (
+            !apiKey ||
+            apiKey === "PASTE_YOUR_BARON0_API_KEY_HERE"
+        ) {
             return sock.sendMessage(from, {
-                text: [
-                    "❌ *BAN CHECK API KEY MISSING*",
-                    "",
-                    "Add this environment variable to your hosting settings:",
-                    "",
-                    "`BANCHECK_API_KEY`",
-                    "",
-                    "Then restart the bot."
-                ].join("\n")
+                text: "❌ *BAN CHECK API KEY MISSING*\n\nAdd your Baron0 API key to `Config/config.js` and restart the bot."
             }, { quoted: msg });
         }
 
