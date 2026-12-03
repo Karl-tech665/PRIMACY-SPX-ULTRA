@@ -6,11 +6,15 @@ const path = require("path");
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
-const { formatUptime, getRAMUsage, getSpeed, readImage } = require("../utils/helpers");
+const {
+    formatUptime,
+    getRAMUsage,
+    getSpeed,
+    readImage
+} = require("../utils/helpers");
 
 const DEFAULT_STYLE = "1";
 const VALID_STYLES = ["1", "2"];
-const HIDDEN = new Set(["hneko", "hwaifu", "milf", "loli", "shota"]);
 
 const SECTIONS = [
     ["MAIN", "🏠", "MAIN"],
@@ -31,10 +35,10 @@ const SECTIONS = [
     ["OTHER", "📦", "OTHER"]
 ];
 
-const SECTION_ICON = Object.fromEntries(SECTIONS.map(x => [x[0], x[1]]));
-const SECTION_TITLE = Object.fromEntries(SECTIONS.map(x => [x[0], x[2]]));
+const ICONS = Object.fromEntries(SECTIONS.map(x => [x[0], x[1]]));
+const TITLES = Object.fromEntries(SECTIONS.map(x => [x[0], x[2]]));
 
-const ROOT_FILE_SECTION = {
+const ROOT_SECTIONS = {
     admin: "OWNER",
     ai: "AI",
     anime: "REACTIONS",
@@ -52,7 +56,7 @@ const ROOT_FILE_SECTION = {
     baileys: "TOOLS"
 };
 
-const EXTRA_DIR_SECTION = {
+const EXTRA_SECTIONS = {
     admin: "GROUP",
     ai: "AI",
     anime: "ANIME",
@@ -72,7 +76,7 @@ const EXTRA_DIR_SECTION = {
     utility: "TOOLS"
 };
 
-const NAME_SECTION = {
+const NAME_SECTIONS = {
     owner: "MAIN",
     alive: "MAIN",
     ping: "MAIN",
@@ -119,21 +123,20 @@ const PROTECTION_NAMES = new Set([
     "antibadword"
 ]);
 
-let sourceMap = null;
+const HIDDEN = new Set([
+    "hneko",
+    "hwaifu",
+    "milf",
+    "loli",
+    "shota"
+]);
 
-function readModule(file) {
-    try {
-        const value = require(file);
-        return Array.isArray(value) ? value : [value];
-    } catch {
-        return [];
-    }
-}
+let sourceMap;
 
 function walk(dir) {
     if (!fs.existsSync(dir)) return [];
 
-    let result = [];
+    let files = [];
 
     for (const item of fs.readdirSync(dir, {
         withFileTypes: true
@@ -141,17 +144,26 @@ function walk(dir) {
         const full = path.join(dir, item.name);
 
         if (item.isDirectory()) {
-            result = result.concat(walk(full));
+            files = files.concat(walk(full));
         } else if (
             item.isFile() &&
             item.name.endsWith(".js") &&
             !item.name.startsWith("_")
         ) {
-            result.push(full);
+            files.push(full);
         }
     }
 
-    return result;
+    return files;
+}
+
+function readCommands(file) {
+    try {
+        const exported = require(file);
+        return Array.isArray(exported) ? exported : [exported];
+    } catch {
+        return [];
+    }
 }
 
 function buildSourceMap() {
@@ -161,14 +173,10 @@ function buildSourceMap() {
     for (const file of walk(__dirname)) {
         const base = path.basename(file, ".js");
 
-        for (const cmd of readModule(file)) {
-            const name = String(cmd?.name || "").toLowerCase();
-
+        for (const command of readCommands(file)) {
+            const name = String(command?.name || "").toLowerCase();
             if (name && !map.has(name)) {
-                map.set(name, {
-                    type: "root",
-                    place: base
-                });
+                map.set(name, { type: "root", place: base });
             }
         }
     }
@@ -176,14 +184,10 @@ function buildSourceMap() {
     for (const file of walk(extraDir)) {
         const folder = path.relative(extraDir, file).split(path.sep)[0];
 
-        for (const cmd of readModule(file)) {
-            const name = String(cmd?.name || "").toLowerCase();
-
+        for (const command of readCommands(file)) {
+            const name = String(command?.name || "").toLowerCase();
             if (name && !map.has(name)) {
-                map.set(name, {
-                    type: "extra",
-                    place: folder
-                });
+                map.set(name, { type: "extra", place: folder });
             }
         }
     }
@@ -191,17 +195,17 @@ function buildSourceMap() {
     return map;
 }
 
-function sectionOf(command) {
+function getSection(command) {
     const name = String(command.name || "").toLowerCase();
 
     if (
         PROTECTION_NAMES.has(name) ||
-        (name.startsWith("anti") && !NAME_SECTION[name])
+        (name.startsWith("anti") && !NAME_SECTIONS[name])
     ) {
         return "PROTECTION";
     }
 
-    if (NAME_SECTION[name]) return NAME_SECTION[name];
+    if (NAME_SECTIONS[name]) return NAME_SECTIONS[name];
 
     if (!sourceMap) sourceMap = buildSourceMap();
 
@@ -209,8 +213,8 @@ function sectionOf(command) {
 
     if (source) {
         const table = source.type === "root"
-            ? ROOT_FILE_SECTION
-            : EXTRA_DIR_SECTION;
+            ? ROOT_SECTIONS
+            : EXTRA_SECTIONS;
 
         if (table[source.place]) return table[source.place];
     }
@@ -222,11 +226,11 @@ function groupCommands(registry) {
     const groups = new Map();
     const seen = new Set();
 
-    const unique = registry?.values
+    const commands = registry?.values
         ? [...new Set(registry.values())]
         : [];
 
-    for (const command of unique) {
+    for (const command of commands) {
         const name = String(command?.name || "").toLowerCase();
 
         if (
@@ -238,55 +242,42 @@ function groupCommands(registry) {
 
         seen.add(name);
 
-        const section = sectionOf(command);
+        const section = getSection(command);
 
-        if (!groups.has(section)) {
-            groups.set(section, []);
-        }
-
+        if (!groups.has(section)) groups.set(section, []);
         groups.get(section).push(name);
     }
 
-    for (const names of groups.values()) {
-        names.sort();
-    }
+    for (const names of groups.values()) names.sort();
 
     return {
         groups,
-        order: SECTIONS
-            .map(x => x[0])
-            .filter(key => groups.has(key))
+        order: SECTIONS.map(x => x[0]).filter(x => groups.has(x))
     };
 }
 
-function sectionBlock(key, names, prefix) {
+function sectionBlock(section, names, prefix) {
     return [
-        `╭━━〔 ${SECTION_ICON[key] || "📦"} *${SECTION_TITLE[key] || key}* 〕━━ ${names.length}`,
+        `╭━━〔 ${ICONS[section] || "📦"} *${TITLES[section] || section}* 〕━━ ${names.length}`,
         ...names.map(name => `┃ ✦ ${prefix}${name}`),
         "╰━━━━━━━━━━━━━━⬣"
     ].join("\n");
 }
 
-function platformName() {
+function getPlatform() {
     if (process.env.RENDER) return "Render";
     if (process.env.DYNO) return "Heroku";
     if (process.env.RAILWAY_ENVIRONMENT) return "Railway";
     if (process.env.KOYEB_APP_NAME) return "Koyeb";
-
-    return process.platform === "linux"
-        ? "Linux"
-        : process.platform;
+    return process.platform === "linux" ? "Linux" : process.platform;
 }
 
-async function speedMs(msg) {
+async function getMessageSpeed(msg) {
     const timestamp = msg?.messageTimestamp;
-
-    const seconds =
-        timestamp &&
-        typeof timestamp === "object" &&
-        timestamp.toNumber
-            ? timestamp.toNumber()
-            : Number(timestamp);
+    const seconds = timestamp && typeof timestamp === "object" &&
+        typeof timestamp.toNumber === "function"
+        ? timestamp.toNumber()
+        : Number(timestamp);
 
     const elapsed = Date.now() - seconds * 1000;
 
@@ -301,54 +292,34 @@ async function speedMs(msg) {
     return parseInt(await getSpeed(), 10) || 0;
 }
 
-function findSection(ask, order) {
-    const wanted = ask.toUpperCase();
+function getSessionKey(extra) {
+    const owner = String(extra?.sessionOwner || "").replace(/\D/g, "");
+    return `${owner}_menuStyle`;
+}
+
+function getStyle(extra) {
+    const saved = String(
+        settingsStore.get(getSessionKey(extra), DEFAULT_STYLE)
+    );
+
+    return VALID_STYLES.includes(saved) ? saved : DEFAULT_STYLE;
+}
+
+function findSection(value, order) {
+    const wanted = value.toUpperCase();
 
     return (
-        order.find(key => key === wanted) ||
-        order.find(key =>
-            (SECTION_TITLE[key] || "")
-                .toUpperCase()
-                .replace(/[^A-Z]/g, "") ===
+        order.find(x => x === wanted) ||
+        order.find(x =>
+            (TITLES[x] || "").toUpperCase().replace(/[^A-Z]/g, "") ===
             wanted.replace(/[^A-Z]/g, "")
         ) ||
-        order.find(key => key.startsWith(wanted)) ||
+        order.find(x => x.startsWith(wanted)) ||
         null
     );
 }
 
-function sessionKey(extra, suffix) {
-    const session = String(extra?.sessionOwner || "")
-        .replace(/\D/g, "");
-
-    return `${session}_${suffix}`;
-}
-
-function getStyle(extra) {
-    const style = String(
-        settingsStore.get(
-            sessionKey(extra, "menuStyle"),
-            DEFAULT_STYLE
-        )
-    );
-
-    return VALID_STYLES.includes(style)
-        ? style
-        : DEFAULT_STYLE;
-}
-
-function styleHelp(prefix, current) {
-    return [
-        "╭━━〔 🎨 *MENU STYLE* 〕━━⬣",
-        `┃ Current style: *${current}*`,
-        "┃ 1 — Compact image menu with Read more command list",
-        "┃ 2 — Classic menu with separate command sections",
-        `┃ Use *${prefix}menustyle 1* or *${prefix}menustyle 2*`,
-        "╰━━━━━━━━━━━━━━━━━━⬣"
-    ].join("\n");
-}
-
-function shortBotName() {
+function cleanBotName() {
     return String(config.BOT_NAME || "PRIMACY SPX")
         .replace(/[🔱⚜️]/gu, "")
         .replace(/_/g, " ")
@@ -356,27 +327,28 @@ function shortBotName() {
         .trim() || "PRIMACY SPX";
 }
 
+function styleHelp(prefix, current) {
+    return [
+        "╭━━〔 🎨 *MENU STYLE* 〕━━⬣",
+        `┃ Current style: *${current}*`,
+        "┃ 1 — Image menu with Read more command list",
+        "┃ 2 — Classic menu with separate sections",
+        `┃ Use *${prefix}menustyle 1* or *${prefix}menustyle 2*`,
+        "╰━━━━━━━━━━━━━━━━━━⬣"
+    ].join("\n");
+}
+
 module.exports = {
     name: "menu",
-    aliases: [
-        "help",
-        "cmds",
-        "commands",
-        "allmenu",
-        "menustyle"
-    ],
+    aliases: ["help", "cmds", "commands", "allmenu", "menustyle"],
 
     async execute(sock, from, args, msg, extra = {}) {
         const prefix = extra.prefix || config.PREFIX;
-
         const { groups, order } = groupCommands(extra.commands);
-
         const total = [...groups.values()]
             .reduce((sum, names) => sum + names.length, 0);
 
-        const first = String(args[0] || "")
-            .trim()
-            .toLowerCase();
+        const first = String(args[0] || "").trim().toLowerCase();
 
         if (["style", "1", "2"].includes(first)) {
             const requested = first === "style"
@@ -391,7 +363,7 @@ module.exports = {
 
             if (!VALID_STYLES.includes(requested)) {
                 return sock.sendMessage(from, {
-                    text: `❌ Choose style 1 or 2.\n\n${styleHelp(prefix, getStyle(extra))}`
+                    text: "❌ Choose menu style 1 or 2."
                 }, { quoted: msg });
             }
 
@@ -406,91 +378,68 @@ module.exports = {
                 }, { quoted: msg });
             }
 
-            settingsStore.set(
-                sessionKey(extra, "menuStyle"),
-                requested
-            );
+            settingsStore.set(getSessionKey(extra), requested);
 
             return sock.sendMessage(from, {
                 text: `✅ Menu style set to *${requested}*. Use *${prefix}menu* to preview it.`
             }, { quoted: msg });
         }
 
-        if (
-            !first &&
-            String(
-                msg?.message?.conversation ||
-                msg?.message?.extendedTextMessage?.text ||
-                ""
-            ).trim().toLowerCase().endsWith("menustyle")
-        ) {
-            return sock.sendMessage(from, {
-                text: styleHelp(prefix, getStyle(extra))
-            }, { quoted: msg });
-        }
-
         if (first === "list") {
-            const lines = order.map(key =>
-                `┃ ${SECTION_ICON[key]} ${prefix}menu ${key.toLowerCase()}  ➜ ${groups.get(key).length}`
+            const lines = order.map(section =>
+                `┃ ${ICONS[section]} ${prefix}menu ${section.toLowerCase()} ➜ ${groups.get(section).length}`
             );
 
             return sock.sendMessage(from, {
                 text: [
                     "╭━━〔 📚 *MENU SECTIONS* 〕━━⬣",
-                    lines.join("\n"),
+                    ...lines,
                     "╰━━━━━━━━━━━━━━⬣"
                 ].join("\n")
             }, { quoted: msg });
         }
 
         if (first) {
-            const key = findSection(first, order);
+            const section = findSection(first, order);
 
-            if (!key) {
+            if (!section) {
                 return sock.sendMessage(from, {
-                    text: `❌ No section called *${first}*.\nType *${prefix}menu list* to see sections.`
+                    text: `❌ Section not found.\nUse *${prefix}menu list* to see available sections.`
                 }, { quoted: msg });
             }
 
             return sock.sendMessage(from, {
-                text: sectionBlock(key, groups.get(key), prefix)
+                text: sectionBlock(section, groups.get(section), prefix)
             }, { quoted: msg });
         }
 
+        const sessionOwner = String(extra.sessionOwner || "")
+            .replace(/\D/g, "");
+
         const mode = String(
             settingsStore.get(
-                sessionKey(extra, "mode"),
+                `${sessionOwner}_mode`,
                 config.MODE || "PUBLIC"
             )
         ).toUpperCase();
 
         const ram = getRAMUsage();
-
         const filled = Math.min(
             10,
-            Math.max(
-                0,
-                Math.round((Number(ram.percent) || 0) / 10)
-            )
+            Math.max(0, Math.round((Number(ram.percent) || 0) / 10))
         );
 
-        const bar =
-            "█".repeat(filled) +
-            "░".repeat(10 - filled);
-
-        const who =
-            extra.pushName ||
-            msg?.pushName ||
-            "there";
+        const bar = "█".repeat(filled) + "░".repeat(10 - filled);
+        const greeting = extra.pushName || msg?.pushName || "there";
 
         const header = [
-            `╭━━〔 *${shortBotName()}* 〕━━⬣`,
-            `┃ 👋 Hello, *${who}*`,
+            `╭━━〔 *${cleanBotName()}* 〕━━⬣`,
+            `┃ 👋 Hello, *${greeting}*`,
             `┃ ✦ Prefix   : [ ${prefix} ]`,
             `┃ ✦ Owner    : ${config.OWNER_NAME}`,
             `┃ ✦ Mode     : ${mode}`,
-            `┃ ✦ Platform : ${platformName()}`,
-            `┃ ✦ Speed    : ${await speedMs(msg)} ms`,
+            `┃ ✦ Platform : ${getPlatform()}`,
+            `┃ ✦ Speed    : ${await getMessageSpeed(msg)} ms`,
             `┃ ✦ Uptime   : ${formatUptime()}`,
             `┃ ✦ Version  : v${config.VERSION}`,
             `┃ ✦ RAM      : [${bar}] ${ram.percent || 0}%`,
@@ -498,17 +447,17 @@ module.exports = {
             "╰━━━━━━━━━━━━━━━━━━⬣"
         ].join("\n");
 
-        const blocks = order.map(key =>
-            sectionBlock(key, groups.get(key), prefix)
+        const blocks = order.map(section =>
+            sectionBlock(section, groups.get(section), prefix)
         );
 
-        const selectedStyle = getStyle(extra);
+        const style = getStyle(extra);
         const image = readImage(config.MENU_IMAGE);
 
-        if (selectedStyle === "1") {
+        if (style === "1") {
             const caption = `${header}\n\n${blocks.join("\n\n")}`;
 
-            if (image && Buffer.isBuffer(image)) {
+            if (image) {
                 try {
                     return await sock.sendMessage(from, {
                         image,
@@ -516,7 +465,7 @@ module.exports = {
                     }, { quoted: msg });
                 } catch (error) {
                     console.error(
-                        "[PRIMACY] Menu image failed:",
+                        "[PRIMACY] Menu image send failed:",
                         error.message
                     );
                 }
@@ -527,7 +476,7 @@ module.exports = {
             }, { quoted: msg });
         }
 
-        if (image && Buffer.isBuffer(image)) {
+        if (image) {
             try {
                 await sock.sendMessage(from, {
                     image,
@@ -547,14 +496,8 @@ module.exports = {
         let chunk = "";
 
         for (const block of blocks) {
-            if (
-                chunk &&
-                chunk.length + block.length + 2 > 9000
-            ) {
-                await sock.sendMessage(from, {
-                    text: chunk
-                });
-
+            if (chunk && chunk.length + block.length + 2 > 9000) {
+                await sock.sendMessage(from, { text: chunk });
                 chunk = "";
             }
 
@@ -562,9 +505,7 @@ module.exports = {
         }
 
         if (chunk) {
-            await sock.sendMessage(from, {
-                text: chunk
-            });
+            await sock.sendMessage(from, { text: chunk });
         }
     }
 };
