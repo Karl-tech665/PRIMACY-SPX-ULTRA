@@ -4,13 +4,13 @@
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
-
-const {
-    downloadContentFromMessage,
-    downloadMediaMessage
-} = require("@whiskeysockets/baileys");
+const { downloadMediaMessage } = require("@whiskeysockets/baileys");
+const { pickMedia, findQuotedContext } = require("../utils/media");
 
 const MAX_SIZE_MB = 50;
+const DEFAULT_SHOW_SENDER = false;
+const DEFAULT_SHOW_FILE = false;
+const DEFAULT_SHOW_ORIGINAL = false;
 
 const quietLogger = {
     level: "silent",
@@ -22,128 +22,96 @@ const quietLogger = {
     error() {}
 };
 
-function say(sock, chat, msg, text) {
-    return sock.sendMessage(chat, { text }, { quoted: msg });
+function say(sock, chatId, msg, text) {
+    return sock.sendMessage(chatId, { text }, { quoted: msg });
 }
 
-function unwrapMessage(message) {
+function cleanNumber(value) {
+    return String(value || "")
+        .split("@")[0]
+        .split(":")[0]
+        .replace(/\D/g, "");
+}
+
+function extractViewOnceMedia(message) {
+    if (!message) return null;
+
     let current = message;
+    let viewOnceWrapper = false;
 
     for (let i = 0; i < 10 && current; i++) {
-        const next =
-            current.ephemeralMessage?.message ||
-            current.viewOnceMessage?.message ||
-            current.viewOnceMessageV2?.message ||
-            current.viewOnceMessageV2Extension?.message ||
-            current.documentWithCaptionMessage?.message;
+        let next = null;
+
+        for (const key of [
+            "ephemeralMessage",
+            "viewOnceMessage",
+            "viewOnceMessageV2",
+            "viewOnceMessageV2Extension",
+            "documentWithCaptionMessage"
+        ]) {
+            if (current[key]?.message) {
+                if (key.startsWith("viewOnceMessage")) {
+                    viewOnceWrapper = true;
+                }
+
+                next = current[key].message;
+                break;
+            }
+        }
 
         if (!next) break;
         current = next;
     }
 
-    return current;
-}
+    const media = pickMedia(current);
 
-function findContextInfo(message) {
-    if (!message) return null;
-
-    const content = unwrapMessage(message);
-
-    const keys = [
-        "extendedTextMessage",
-        "imageMessage",
-        "videoMessage",
-        "audioMessage",
-        "documentMessage",
-        "stickerMessage"
-    ];
-
-    for (const key of keys) {
-        const context = content?.[key]?.contextInfo;
-        if (context?.quotedMessage) return context;
+    if (
+        !media ||
+        !["image", "video", "audio"].includes(media.kind)
+    ) {
+        return null;
     }
 
-    return null;
-}
-
-function extractMedia(message) {
-    if (!message) return null;
-
-    let current = message;
-    let wrappedAsViewOnce = false;
-
-    for (let i = 0; i < 10 && current; i++) {
-        if (
-            current.viewOnceMessage ||
-            current.viewOnceMessageV2 ||
-            current.viewOnceMessageV2Extension
-        ) {
-            wrappedAsViewOnce = true;
-        }
-
-        const next =
-            current.ephemeralMessage?.message ||
-            current.viewOnceMessage?.message ||
-            current.viewOnceMessageV2?.message ||
-            current.viewOnceMessageV2Extension?.message ||
-            current.documentWithCaptionMessage?.message;
-
-        if (!next) break;
-        current = next;
+    if (!viewOnceWrapper && !media.node.viewOnce) {
+        return null;
     }
-
-    for (const [key, type] of [
-        ["imageMessage", "image"],
-        ["videoMessage", "video"],
-        ["audioMessage", "audio"]
-    ]) {
-        const node = current?.[key];
-
-        if (node && (node.viewOnce || wrappedAsViewOnce)) {
-            return { type, node };
-        }
-    }
-
-    return null;
-}
-
-function makeQuotedMessage(msg, context) {
-    if (!context?.quotedMessage) return null;
 
     return {
-        key: {
-            remoteJid: context.remoteJid || msg?.key?.remoteJid,
-            id: context.stanzaId,
-            participant: context.participant,
-            fromMe: Boolean(context.fromMe)
-        },
-        message: context.quotedMessage
+        type: media.kind,
+        node: media.node
     };
 }
 
-function getPreferences(chat) {
+function getPreferences(chatId) {
     const all = settingsStore.get("vv_preferences", {});
-    const saved = all && typeof all === "object" ? all[chat] : null;
+    const saved = all && typeof all === "object"
+        ? all[chatId]
+        : null;
 
     return {
         customCaption:
             saved?.customCaption ??
             `*Retrieved by ${config.BOT_NAME}*`,
-        showSenderInfo: saved?.showSenderInfo ?? false,
-        showFileInfo: saved?.showFileInfo ?? false,
-        showOriginalCaption: saved?.showOriginalCaption ?? false
+        showSenderInfo:
+            saved?.showSenderInfo ?? DEFAULT_SHOW_SENDER,
+        showFileInfo:
+            saved?.showFileInfo ?? DEFAULT_SHOW_FILE,
+        showOriginalCaption:
+            saved?.showOriginalCaption ?? DEFAULT_SHOW_ORIGINAL
     };
 }
 
-function savePreferences(chat, preferences) {
+function savePreferences(chatId, preferences) {
     const all = settingsStore.get("vv_preferences", {});
-    const next = all && typeof all === "object" ? { ...all } : {};
+    const next = all && typeof all === "object"
+        ? { ...all }
+        : {};
 
-    next[chat] = preferences;
+    next[chatId] = preferences;
     settingsStore.set("vv_preferences", next);
 }
 
-function makeCaption(preferences, media, senderNumber) {
+function buildCaption(preferences, mediaInfo, senderNumber) {
     const parts = [];
 
     if (preferences.customCaption) {
@@ -155,94 +123,52 @@ function makeCaption(preferences, media, senderNumber) {
     }
 
     if (preferences.showFileInfo) {
-        parts.push(`Type: ${media.type}`);
+        parts.push(`Type: ${mediaInfo.type}`);
     }
 
-    if (preferences.showOriginalCaption && media.node.caption) {
-        parts.push(`Original caption: ${media.node.caption}`);
+    if (
+        preferences.showOriginalCaption &&
+        mediaInfo.node.caption
+    ) {
+        parts.push(`Original caption: ${mediaInfo.node.caption}`);
     }
 
     return parts.join("\n");
 }
 
-async function streamToBuffer(stream) {
-    const chunks = [];
-
-    for await (const chunk of stream) {
-        chunks.push(Buffer.from(chunk));
-    }
-
-    return Buffer.concat(chunks);
-}
-
-async function downloadDirect(media) {
-    if (typeof downloadContentFromMessage !== "function") {
-        throw new Error("Baileys media stream downloader is unavailable.");
-    }
-
-    const stream = await downloadContentFromMessage(
-        media.node,
-        media.type
-    );
-
-    return streamToBuffer(stream);
-}
-
-async function downloadFallback(sock, quotedMessage) {
-    if (typeof downloadMediaMessage !== "function") {
-        throw new Error("Baileys fallback downloader is unavailable.");
-    }
-
-    const options = {
-        logger: quietLogger
+function makeQuotedMessage(msg, context) {
+    return {
+        key: {
+            remoteJid: context.remoteJid || msg.key.remoteJid,
+            id: context.stanzaId,
+            participant: context.participant,
+            fromMe: Boolean(context.fromMe)
+        },
+        message: context.quotedMessage
     };
+}
 
-    if (typeof sock.updateMediaMessage === "function") {
-        options.reuploadRequest =
-            sock.updateMediaMessage.bind(sock);
-    }
+async function downloadQuotedMedia(sock, quotedMessage) {
+    const reuploadRequest =
+        typeof sock?.updateMediaMessage === "function"
+            ? sock.updateMediaMessage.bind(sock)
+            : undefined;
 
     return downloadMediaMessage(
         quotedMessage,
         "buffer",
         {},
-        options
-    );
-}
-
-async function downloadMedia(sock, quotedMessage, media) {
-    try {
-        return await downloadDirect(media);
-    } catch (firstError) {
-        console.warn(
-            "[PRIMACY VV] Direct media download failed:",
-            firstError.message
-        );
-
-        try {
-            return await downloadFallback(sock, quotedMessage);
-        } catch (secondError) {
-            throw new Error(
-                secondError.message || firstError.message
-            );
+        {
+            logger: quietLogger,
+            ...(reuploadRequest ? { reuploadRequest } : {})
         }
-    }
-}
-
-function getSenderNumber(context) {
-    const jid = String(
-        context?.participant ||
-        context?.remoteJid ||
-        ""
     );
-
-    return jid.split("@")[0].split(":")[0];
 }
 
 module.exports = {
     name: "vv",
     aliases: ["viewonce", "reveal", "readviewonce"],
-    description: "Retrieve quoted view-once media",
+    description: "Retrieve view-once media from a quoted message",
     category: "utility",
 
     async execute(sock, from, args, msg, extra = {}) {
@@ -255,12 +181,12 @@ module.exports = {
             return say(sock, from, msg, "❌ Owner only.");
         }
 
-        const prefix = extra.prefix || config.PREFIX;
-        const chat = msg?.key?.remoteJid || from;
-        const sub = String(args[0] || "").toLowerCase();
-        const preferences = getPreferences(chat);
+        const chatId = msg?.key?.remoteJid || from;
+        const subCommand = String(args[0] || "").toLowerCase();
+        const preferences = getPreferences(chatId);
+        const prefix = extra.prefix || config.PREFIX || ".";
 
-        if (sub === "caption") {
+        if (subCommand === "caption") {
             const action = String(args[1] || "").toLowerCase();
 
             if (action === "set") {
@@ -278,7 +204,7 @@ module.exports = {
                 preferences.customCaption =
                     value.toLowerCase() === "none" ? "" : value;
 
-                savePreferences(chat, preferences);
+                savePreferences(chatId, preferences);
 
                 return say(
                     sock,
@@ -292,7 +218,7 @@ module.exports = {
                 preferences.customCaption =
                     `*Retrieved by ${config.BOT_NAME}*`;
 
-                savePreferences(chat, preferences);
+                savePreferences(chatId, preferences);
 
                 return say(
                     sock,
@@ -312,14 +238,14 @@ module.exports = {
             }
 
             return say(sock, from, msg, [
-                `${prefix}vv caption set <text>`,
-                `${prefix}vv caption set none`,
-                `${prefix}vv caption default`,
-                `${prefix}vv caption show`
+                `*${prefix}vv caption set <text>*`,
+                `*${prefix}vv caption set none*`,
+                `*${prefix}vv caption default*`,
+                `*${prefix}vv caption show*`
             ].join("\n"));
         }
 
-        if (sub === "info") {
+        if (subCommand === "info") {
             const action = String(args[1] || "").toLowerCase();
             const type = String(args[2] || "").toLowerCase();
 
@@ -357,7 +283,7 @@ module.exports = {
                 preferences.showOriginalCaption = enabled;
             }
 
-            savePreferences(chat, preferences);
+            savePreferences(chatId, preferences);
 
             return say(
                 sock,
@@ -367,7 +293,7 @@ module.exports = {
             );
         }
 
-        if (["settings", "prefs"].includes(sub)) {
+        if (["settings", "prefs"].includes(subCommand)) {
             return say(sock, from, msg, [
                 "╭━━〔 ⚙️ *VV SETTINGS* 〕━━⬣",
                 `┃ Caption: ${preferences.customCaption || "Disabled"}`,
@@ -378,11 +304,20 @@ module.exports = {
             ].join("\n"));
         }
 
-        if (sub === "help") {
+        if (["help", "clean", "clear"].includes(subCommand)) {
+            if (subCommand === "clean" || subCommand === "clear") {
+                return say(
+                    sock,
+                    from,
+                    msg,
+                    "ℹ️ VV does not keep a separate temporary media cache; there are no cached files to clear."
+                );
+            }
+
             return say(sock, from, msg, [
                 "╭━━〔 👁️ *VIEW-ONCE (VV)* 〕━━⬣",
-                `┃ Reply to a view-once photo, video or audio with *${prefix}vv*`,
-                `┃ ${prefix}vv here — send retrieved media in this chat`,
+                `┃ Reply directly to a view-once photo, video or audio with *${prefix}vv*.`,
+                `┃ ${prefix}vv here — send the retrieved media in this chat`,
                 `┃ ${prefix}vv caption set <text> — set caption`,
                 `┃ ${prefix}vv caption default — reset caption`,
                 `┃ ${prefix}vv info on|off sender|file|original`,
@@ -391,97 +326,98 @@ module.exports = {
             ].join("\n"));
         }
 
-        if (["clean", "clear"].includes(sub)) {
+        const context = findQuotedContext(msg?.message);
+
+        if (!context?.quotedMessage) {
             return say(
                 sock,
                 from,
                 msg,
-                "ℹ️ VV does not store a separate temporary media cache."
+                `❌ I couldn't detect the replied message. Reply directly to the view-once media with *${prefix}vv* or *${prefix}vv here*.`
             );
         }
 
-        const context = findContextInfo(msg);
+        const mediaInfo = extractViewOnceMedia(context.quotedMessage);
+
+        if (!mediaInfo) {
+            return say(
+                sock,
+                from,
+                msg,
+                "❌ The replied message was found, but it doesn't appear to be view-once image, video or audio media."
+            );
+        }
+
         const quotedMessage = makeQuotedMessage(msg, context);
+        const here = subCommand === "here";
 
-        if (!quotedMessage) {
+        const ownerNumber = cleanNumber(extra.sessionOwner);
+
+        const ownerJid = ownerNumber
+            ? `${ownerNumber}@s.whatsapp.net`
+            : cleanNumber(sender)
+                ? `${cleanNumber(sender)}@s.whatsapp.net`
+                : null;
+
+        if (!here && !ownerJid) {
             return say(
                 sock,
                 from,
                 msg,
-                `❌ Reply directly to a view-once photo, video or audio with *${prefix}vv*.`
+                "❌ I couldn't identify this bot session's owner number. Use *.vv here* to send the media in this chat."
             );
         }
 
-        const media = extractMedia(quotedMessage.message);
-
-        if (!media) {
-            return say(
-                sock,
-                from,
-                msg,
-                "❌ The quoted message is not a supported view-once photo, video or audio."
-            );
-        }
-
-        const here = sub === "here";
-        const ownerNumber = String(extra.sessionOwner || "")
-            .replace(/\D/g, "");
-
-        const destination = here
-            ? from
-            : ownerNumber
-                ? `${ownerNumber}@s.whatsapp.net`
-                : String(sender).includes("@")
-                    ? sender
-                    : `${String(sender).replace(/\D/g, "")}@s.whatsapp.net`;
+        const destination = here ? from : ownerJid;
 
         try {
-            let buffer = await downloadMedia(
+            const buffer = await downloadQuotedMedia(
                 sock,
-                quotedMessage,
-                media
+                quotedMessage
             );
 
-            if (!Buffer.isBuffer(buffer)) {
-                buffer = Buffer.from(buffer || []);
-            }
-
-            if (!buffer.length) {
-                throw new Error("The downloaded media was empty.");
+            if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+                throw new Error("WhatsApp returned an empty media file.");
             }
 
             const sizeMB = buffer.length / (1024 * 1024);
 
             if (sizeMB > MAX_SIZE_MB) {
                 throw new Error(
-                    `Media is larger than the ${MAX_SIZE_MB} MB limit.`
+                    `The media is ${sizeMB.toFixed(1)} MB; the current VV limit is ${MAX_SIZE_MB} MB.`
                 );
             }
 
-            const caption = makeCaption(
-                preferences,
-                media,
-                getSenderNumber(context)
+            const senderNumber = cleanNumber(
+                context.participant || context.remoteJid
             );
 
-            if (media.type === "image") {
+            const caption = buildCaption(
+                preferences,
+                mediaInfo,
+                senderNumber
+            );
+
+            const mimetype = mediaInfo.node.mimetype || "";
+
+            if (mediaInfo.type === "image") {
                 await sock.sendMessage(destination, {
                     image: buffer,
                     ...(caption ? { caption } : {})
                 });
-            } else if (media.type === "video") {
+            } else if (mediaInfo.type === "video") {
                 await sock.sendMessage(destination, {
                     video: buffer,
                     ...(caption ? { caption } : {}),
-                    ...(media.node.seconds
-                        ? { seconds: media.node.seconds }
+                    ...(mediaInfo.node.seconds
+                        ? { seconds: mediaInfo.node.seconds }
                         : {})
                 });
             } else {
                 await sock.sendMessage(destination, {
                     audio: buffer,
-                    mimetype: media.node.mimetype || "audio/mp4",
-                    ptt: Boolean(media.node.ptt)
+                    mimetype: mimetype || "audio/mp4",
+                    ptt: Boolean(mediaInfo.node.ptt)
                 });
             }
 
@@ -490,20 +426,17 @@ module.exports = {
                     sock,
                     from,
                     msg,
-                    "✅ Retrieved. The media was sent to this session owner's private chat."
+                    "✅ Retrieved. I sent the media to this bot session owner's private chat."
                 );
             }
         } catch (error) {
-            console.error(
-                "[PRIMACY VV] Media retrieval failed:",
-                error
-            );
+            console.error("[PRIMACY] VV retrieval failed:", error);
 
             return say(
                 sock,
                 from,
                 msg,
-                `❌ VV could not retrieve the media: ${error.message || "Unknown download error"}`
+                `❌ Could not retrieve that media: ${error.message || "Unknown download error"}`
             );
         }
     }
