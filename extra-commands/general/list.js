@@ -1,105 +1,145 @@
-/**
- * List Command
- * Show all commands with descriptions in a table format
- */
 
-const config = require('../../config');
-const {
-  loadCommands
-} = require('../../utils/commandLoader');
-const {
-  sendButtons
-} = require('gifted-btns');
+"use strict";
+
+const config = require("../../config");
+const { loadCommands } = require("../../utils/commandLoader");
+const { sendButtons } = require("gifted-btns");
+
+const CHANNEL_URL =
+    "https://whatsapp.com/channel/0029Vb84TR9IXnltkyhYEC3R";
+
+const DEFAULT_REPO_URL =
+    `https://github.com/${config.GITHUB_USER || "Karl-tech665"}/${config.GITHUB_REPO || "PRIMACY-SPX-ULTRA"}`;
+
 module.exports = {
-  name: 'list',
-  aliases: ['help'],
-  description: 'List all commands with descriptions',
-  usage: '.list',
-  category: 'general',
-  async execute(sock, msg, args, extra) {
-    try {
-      const prefix = config.prefix;
-      const commands = loadCommands();
-      const categories = {};
+    name: "list",
+    aliases: ["help"],
+    description: "List all commands with descriptions",
+    usage: ".list",
+    category: "general",
 
-      // Group commands by category
-      commands.forEach((cmd, name) => {
-        if (cmd.name === name) {
-          // Only count main command names, not aliases
-          const category = (cmd.category || 'other').toLowerCase();
-          if (!categories[category]) {
-            categories[category] = [];
-          }
-          // Build a nice command string with aliases
-          let cmdString = `${prefix}${cmd.name}`;
-          if (cmd.aliases && cmd.aliases.length > 0) {
-            cmdString += ` (${cmd.aliases.map(a => prefix + a).join(', ')})`;
-          }
-          categories[category].push({
-            cmd: cmdString,
-            desc: cmd.description || 'No description'
-          });
+    async execute(sock, msg, args, extra = {}) {
+        try {
+            const prefix = extra.prefix || config.prefix || ".";
+            const commands = loadCommands();
+            const categories = {};
+
+            commands.forEach((command, name) => {
+                if (command.name !== name) return;
+
+                const category = String(
+                    command.category || "other"
+                ).toLowerCase();
+
+                if (!categories[category]) {
+                    categories[category] = [];
+                }
+
+                let commandText = `${prefix}${command.name}`;
+
+                if (
+                    Array.isArray(command.aliases) &&
+                    command.aliases.length
+                ) {
+                    commandText += ` (${command.aliases
+                        .map(alias => prefix + alias)
+                        .join(", ")})`;
+                }
+
+                categories[category].push({
+                    cmd: commandText,
+                    desc: command.description || "No description"
+                });
+            });
+
+            let maxCommandLength = 0;
+
+            for (const entries of Object.values(categories)) {
+                for (const entry of entries) {
+                    maxCommandLength = Math.max(
+                        maxCommandLength,
+                        entry.cmd.length
+                    );
+                }
+            }
+
+            maxCommandLength = Math.min(
+                maxCommandLength + 2,
+                40
+            );
+
+            const lines = [
+                "```",
+                `${"COMMAND".padEnd(maxCommandLength)} | DESCRIPTION`,
+                `${"-".repeat(maxCommandLength)}-+-${"-".repeat(30)}`
+            ];
+
+            const orderedCategories =
+                Object.keys(categories).sort();
+
+            for (const category of orderedCategories) {
+                lines.push("");
+                lines.push(`📂 ${category.toUpperCase()}`);
+
+                for (const entry of categories[category]) {
+                    lines.push(
+                        `${entry.cmd.padEnd(maxCommandLength)} | ${entry.desc}`
+                    );
+                }
+            }
+
+            lines.push("```");
+
+            const table = lines.join("\n");
+
+            const repoUrl =
+                config.social?.github || DEFAULT_REPO_URL;
+
+            const youtubeUrl =
+                config.social?.youtube || "https://www.youtube.com/";
+
+            await sendButtons(sock, extra.from, {
+                title: `*${config.botName || config.BOT_NAME} - Commands List*`,
+                text: table,
+                footer: `> *Powered by ${config.botName || config.BOT_NAME}*`,
+                buttons: [
+                    {
+                        name: "cta_url",
+                        buttonParamsJson: JSON.stringify({
+                            display_text: "YouTube",
+                            url: youtubeUrl
+                        })
+                    },
+                    {
+                        name: "cta_url",
+                        buttonParamsJson: JSON.stringify({
+                            display_text: "Visit Bot Repo",
+                            url: repoUrl
+                        })
+                    },
+                    {
+                        name: "cta_url",
+                        buttonParamsJson: JSON.stringify({
+                            display_text: "Join Channel",
+                            url: CHANNEL_URL
+                        })
+                    }
+                ]
+            }, {
+                quoted: msg
+            });
+        } catch (error) {
+            console.error("[PRIMACY] list.js error:", error);
+
+            if (typeof extra.reply === "function") {
+                await extra.reply(
+                    "❌ Failed to load commands list."
+                );
+            } else {
+                await sock.sendMessage(extra.from, {
+                    text: "❌ Failed to load commands list."
+                }, { quoted: msg });
+            }
         }
-      });
-
-      // Calculate max width for command column
-      let maxCmdLen = 0;
-      const allEntries = [];
-      for (const cat in categories) {
-        for (const entry of categories[cat]) {
-          maxCmdLen = Math.max(maxCmdLen, entry.cmd.length);
-          allEntries.push(entry);
-        }
-      }
-      // Add some padding
-      maxCmdLen = Math.min(maxCmdLen + 2, 40); // Cap at 40 characters
-
-      // Build the table inside a code block
-      let table = '```\n';
-      // Header
-      table += `${'COMMAND'.padEnd(maxCmdLen)} | DESCRIPTION\n`;
-      table += `${'-'.repeat(maxCmdLen)}-+-${'-'.repeat(30)}\n`;
-      const orderedCats = Object.keys(categories).sort();
-      for (const cat of orderedCats) {
-        table += `\n📂 ${cat.toUpperCase()}\n`;
-        for (const entry of categories[cat]) {
-          const paddedCmd = entry.cmd.padEnd(maxCmdLen);
-          // Wrap description if too long? For simplicity, we keep it as is.
-          table += `${paddedCmd} | ${entry.desc}\n`;
-        }
-      }
-      table += '```';
-
-      // Send message with buttons using gifted-btns
-      await sendButtons(sock, extra.from, {
-        title: `*${config.botName} - Commands List*`,
-        text: table,
-        footer: `> *Powered by ${config.botName}*`,
-        buttons: [{
-          name: 'cta_url',
-          buttonParamsJson: JSON.stringify({
-            display_text: 'Youtube',
-            url: config.social?.youtube || 'http://youtube.com'
-          })
-        }, {
-          name: 'cta_url',
-          buttonParamsJson: JSON.stringify({
-            display_text: 'Visit Bot Repo',
-            url: config.social?.github || 'https://github.com/mgazah/Cyntron-X'
-          })
-        }, {
-          name: 'cta_url',
-          buttonParamsJson: JSON.stringify({
-            display_text: 'Join Channel',
-            url: 'https://whatsapp.com/channel/0029VbBzXBN2kNFoxm7LiG3Q'
-          })
-        }]
-      }, {
-        quoted: msg
-      });
-    } catch (err) {
-      console.error('list.js error:', err);
-      await extra.reply('❌ Failed to load commands list.');
     }
-  }
 };
