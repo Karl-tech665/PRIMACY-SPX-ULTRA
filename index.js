@@ -1,5 +1,17 @@
 "use strict";
 
+// Node 20+ already provides globalThis.crypto, and it is a getter-only
+// property. Assigning to it inside "use strict" code throws
+// "Cannot set property crypto of #<Object> which has only a getter" and
+// crashes the bot before the server starts. Only define it when missing.
+if (!globalThis.crypto) {
+    Object.defineProperty(globalThis, "crypto", {
+        value: require("node:crypto").webcrypto,
+        configurable: true,
+        writable: true
+    });
+}
+
 // Suppress sensitive Baileys session logs.
 const SENSITIVE_LOG =
     /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
@@ -23,6 +35,7 @@ require("dotenv").config();
 
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const express = require("express");
 const figlet = require("figlet");
 const chalk = require("chalk");
@@ -70,10 +83,30 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
+// The pairing page uses /assets/menu.jpg as its logo and favicon.
+// Only public/ was being served, so those images returned 404.
+app.use(
+    "/assets",
+    express.static(path.join(__dirname, "assets"))
+);
+
 const sessions = new Map();
 const pendingPairings = new Map();
 const reconnectTimers = new Map();
 const welcomePending = new Set();
+
+// QR pairing sessions: id -> { state, qr, phone, waiter, timers }
+// state: waiting | scanned | connected | expired | failed
+const qrPairings = new Map();
+
+const QR_PREFIX = "qr_";
+const QR_LIFETIME_MS = 3 * 60 * 1000;
+const QR_FIRST_CODE_TIMEOUT_MS = 30 * 1000;
+const QR_KEEP_RESULT_MS = 2 * 60 * 1000;
+const QR_MAX_ACTIVE = 10;
+
+const PAIR_CODE_TIMEOUT_MS = 45 * 1000;
+const PAIR_CODE_MAX_ATTEMPTS = 4;
 
 const SESSION_ROOT =
     process.env.SESSION_DIR ||
@@ -91,6 +124,50 @@ function deleteSessionFiles(id) {
         console.error(
             "Session cleanup failed:",
             error.message
+        );
+    }
+}
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function cleanNumber(value) {
+    return String(value || "")
+        .split("@")[0]
+        .split(":")[0]
+        .replace(/\D/g, "");
+}
+
+// Makes sure the session folder exists and is writable. A folder the
+// bot cannot write to (common with Docker volumes) makes pairing fail,
+// so this reports it clearly at startup instead of failing silently.
+function prepareSessionRoot() {
+    try {
+        fs.mkdirSync(SESSION_ROOT, { recursive: true });
+
+        const probe = path.join(
+            SESSION_ROOT,
+            `.write-test-${process.pid}`
+        );
+
+        fs.writeFileSync(probe, "ok");
+        fs.rmSync(probe, { force: true });
+
+        // Remove temporary QR sessions left behind by a crash/restart.
+        for (const item of fs.readdirSync(SESSION_ROOT)) {
+            if (item.startsWith(QR_PREFIX)) {
+                deleteSessionFiles(item);
+            }
+        }
+
+        console.log(`📁 Session folder ready: ${SESSION_ROOT}`);
+    } catch (error) {
+        console.error(
+            `❌ Session folder is NOT writable (${SESSION_ROOT}): ${error.message}`
+        );
+        console.error(
+            "   Pairing will fail until SESSION_DIR points to a writable folder."
         );
     }
 }
@@ -157,9 +234,118 @@ function getWaVersion() {
     return undefined;
 }
 
+/* QR PAIRING HELPERS */
+
+function handleQrEvent(id, qr) {
+    const entry = qrPairings.get(id);
+
+    if (!entry || entry.state !== "waiting") {
+        return;
+    }
+
+    entry.qr = qr;
+
+    if (entry.waiter) {
+        clearTimeout(entry.waiter.timer);
+        entry.waiter.resolve(qr);
+        entry.waiter = null;
+    }
+}
+
+function finishQrSession(id, status, deleteFiles) {
+    const entry = qrPairings.get(id);
+
+    destroySocket(id);
+
+    if (deleteFiles) {
+        deleteSessionFiles(id);
+    }
+
+    if (!entry) return;
+
+    clearTimeout(entry.lifeTimer);
+
+    if (entry.waiter) {
+        clearTimeout(entry.waiter.timer);
+        entry.waiter.reject(
+            new Error("QR session ended before a code was ready.")
+        );
+        entry.waiter = null;
+    }
+
+    entry.state = status;
+    entry.qr = null;
+
+    clearTimeout(entry.removeTimer);
+
+    entry.removeTimer = setTimeout(() => {
+        qrPairings.delete(id);
+    }, QR_KEEP_RESULT_MS);
+}
+
+async function promoteQrSession(id, sock) {
+    const number = cleanNumber(sock.user?.id);
+
+    if (!number) {
+        console.error(`❌ [${id}] Could not read the linked number.`);
+        finishQrSession(id, "failed", true);
+        return;
+    }
+
+    const targetId = `user_${number}`;
+
+    try {
+        // Stop the temporary socket. Credentials are already on disk.
+        destroySocket(id);
+        await sleep(1500);
+
+        // Replace any older session for the same number.
+        destroySocket(targetId);
+        await sleep(500);
+        deleteSessionFiles(targetId);
+
+        fs.renameSync(
+            path.join(SESSION_ROOT, id),
+            path.join(SESSION_ROOT, targetId)
+        );
+
+        welcomePending.add(targetId);
+
+        await createSession(targetId, number);
+
+        const entry = qrPairings.get(id);
+
+        if (entry) {
+            clearTimeout(entry.lifeTimer);
+            entry.state = "connected";
+            entry.phone = number;
+            entry.qr = null;
+
+            clearTimeout(entry.removeTimer);
+
+            entry.removeTimer = setTimeout(() => {
+                qrPairings.delete(id);
+            }, QR_KEEP_RESULT_MS);
+        }
+
+        console.log(`✅ QR link finished for ${number}`);
+    } catch (error) {
+        console.error(
+            `❌ [${id}] QR session setup failed:`,
+            error.message
+        );
+
+        welcomePending.delete(targetId);
+        destroySocket(targetId);
+        finishQrSession(id, "failed", true);
+    }
+}
+
 /* CREATE WHATSAPP SESSION */
 
 async function createSession(id, phone) {
+    const isQr = id.startsWith(QR_PREFIX);
+
     const sessionDirectory = path.join(
         SESSION_ROOT,
         id
@@ -251,23 +437,59 @@ async function createSession(id, phone) {
     // Save authentication credentials.
     sock.ev.on("creds.update", saveCreds);
 
-    // Attach legacy vendor event handlers.
-    attachVendorEvents(sock);
+    // A QR session is temporary: it only exists until the scan is done,
+    // then it is moved to a normal user_<number> session.
+    if (isQr) {
+        sock.ev.on("creds.update", () => {
+            const entry = qrPairings.get(id);
+
+            if (
+                entry &&
+                entry.state === "waiting" &&
+                state.creds.me?.id
+            ) {
+                entry.state = "scanned";
+                console.log(`📲 [${id}] QR scanned, linking...`);
+            }
+        });
+    } else {
+        // Attach legacy vendor event handlers.
+        attachVendorEvents(sock);
+    }
 
     /* PAIRING CODE */
 
-    let codeRequested = false;
+    let codeDone = false;
+    let codeBusy = false;
+    let codeRetryPending = false;
+    let codeAttempts = 0;
 
-    const requestCode = async () => {
+    // Errors that only mean "the socket is not ready yet".
+    const isTransient = error =>
+        /connection (closed|failure|lost)|timed out|not open|stream errored|socket/i
+            .test(String(error?.message || ""));
+
+    // WhatsApp sends "qr" events repeatedly, and "connecting" fires on
+    // every reconnect. Those triggers must never pile up extra attempts,
+    // so while a retry is already scheduled they are ignored.
+    const requestCode = async (fromRetry = false) => {
+        if (fromRetry === true) {
+            codeRetryPending = false;
+        }
+
         if (
-            codeRequested ||
+            codeDone ||
+            codeBusy ||
+            codeRetryPending ||
             state.creds.registered ||
-            !pendingPairings.has(id)
+            !pendingPairings.has(id) ||
+            sessions.get(id) !== sock
         ) {
             return;
         }
 
-        codeRequested = true;
+        codeBusy = true;
+        codeAttempts++;
 
         const pending = pendingPairings.get(id);
 
@@ -275,6 +497,8 @@ async function createSession(id, phone) {
             const code = await sock.requestPairingCode(
                 pending.phone
             );
+
+            codeDone = true;
 
             console.log(
                 `🔑 Pairing code generated for ${pending.phone}`
@@ -287,15 +511,33 @@ async function createSession(id, phone) {
 
             pending.resolve(code);
         } catch (error) {
+            codeBusy = false;
+
             console.error(
-                "❌ Failed to generate code:",
+                `❌ Failed to generate code (attempt ${codeAttempts}/${PAIR_CODE_MAX_ATTEMPTS}):`,
                 error.message
             );
 
-            clearTimeout(pending.timeout);
-            pendingPairings.delete(id);
+            const stillWaiting =
+                pendingPairings.get(id) === pending &&
+                sessions.get(id) === sock;
 
-            pending.reject(error);
+            // Socket not ready yet: try again shortly instead of giving up.
+            if (
+                stillWaiting &&
+                isTransient(error) &&
+                codeAttempts < PAIR_CODE_MAX_ATTEMPTS
+            ) {
+                codeRetryPending = true;
+                setTimeout(() => requestCode(true), 2500);
+                return;
+            }
+
+            if (pendingPairings.get(id) === pending) {
+                clearTimeout(pending.timeout);
+                pendingPairings.delete(id);
+                pending.reject(error);
+            }
         }
     };
 
@@ -317,17 +559,27 @@ async function createSession(id, phone) {
             }
 
             if (connection === "connecting") {
-                setTimeout(requestCode, 3000);
+                setTimeout(() => requestCode(), 3000);
             }
 
             if (qr) {
-                setTimeout(requestCode, 1500);
+                if (isQr) {
+                    handleQrEvent(id, qr);
+                } else {
+                    setTimeout(() => requestCode(), 1500);
+                }
             }
 
             if (connection === "open") {
                 console.log(
                     `✅ ${id} connected as ${sock.user.id}`
                 );
+
+                // Fresh QR link: move it to a normal user_<number> session.
+                if (isQr) {
+                    await promoteQrSession(id, sock);
+                    return;
+                }
 
                 stopTimers(sock);
 
@@ -442,6 +694,25 @@ async function createSession(id, phone) {
 
                 sessions.delete(id);
 
+                // A QR session that closes before being scanned (QR timed
+                // out) is simply discarded. After a scan WhatsApp closes
+                // the socket once with "restart required" - that one must
+                // reconnect, exactly like the phone-code flow.
+                if (isQr) {
+                    const paired = Boolean(state.creds.me?.id);
+
+                    if (
+                        statusCode === DisconnectReason.loggedOut ||
+                        (
+                            !paired &&
+                            statusCode !== DisconnectReason.restartRequired
+                        )
+                    ) {
+                        finishQrSession(id, "expired", true);
+                        return;
+                    }
+                }
+
                 if (
                     statusCode === DisconnectReason.loggedOut
                 ) {
@@ -467,6 +738,11 @@ async function createSession(id, phone) {
             }
         }
     );
+
+    // Temporary QR sessions never handle chat messages.
+    if (isQr) {
+        return sock;
+    }
 
     /* GROUP WELCOME AND GOODBYE */
 
@@ -824,11 +1100,14 @@ app.post("/pair", async (req, res) => {
         req.body.phone || ""
     ).replace(/\D/g, "");
 
-    if (phone.length < 10) {
+    if (phone.length < 10 || phone.length > 15) {
         return res.status(400).json({
-            error: "Invalid phone number"
+            error:
+                "Invalid phone number. Use the full number with country code, digits only."
         });
     }
+
+    res.set("Cache-Control", "no-store");
 
     const id = `user_${phone}`;
 
@@ -869,7 +1148,7 @@ app.post("/pair", async (req, res) => {
                             "Timed out waiting for WhatsApp. Try again."
                         )
                     );
-                }, 45000);
+                }, PAIR_CODE_TIMEOUT_MS);
 
                 pendingPairings.set(id, {
                     resolve,
@@ -905,6 +1184,102 @@ app.post("/pair", async (req, res) => {
             });
         }
     }
+});
+
+/* QR PAIRING API */
+
+app.post("/pair/qr", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+
+    const active = [...qrPairings.values()].filter(
+        entry =>
+            entry.state === "waiting" ||
+            entry.state === "scanned"
+    ).length;
+
+    if (active >= QR_MAX_ACTIVE) {
+        return res.status(429).json({
+            error: "Too many QR requests right now. Try again in a minute."
+        });
+    }
+
+    const id = `${QR_PREFIX}${crypto.randomBytes(8).toString("hex")}`;
+
+    const entry = {
+        state: "waiting",
+        qr: null,
+        phone: null,
+        waiter: null,
+        lifeTimer: null,
+        removeTimer: null
+    };
+
+    qrPairings.set(id, entry);
+
+    entry.lifeTimer = setTimeout(() => {
+        if (
+            entry.state === "waiting" ||
+            entry.state === "scanned"
+        ) {
+            console.log(`⌛ [${id}] QR session expired.`);
+            finishQrSession(id, "expired", true);
+        }
+    }, QR_LIFETIME_MS);
+
+    try {
+        const firstQr = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                entry.waiter = null;
+
+                reject(
+                    new Error(
+                        "Timed out waiting for WhatsApp. Try again."
+                    )
+                );
+            }, QR_FIRST_CODE_TIMEOUT_MS);
+
+            entry.waiter = { resolve, reject, timer };
+        });
+
+        firstQr.catch(() => {});
+
+        console.log(`⏳ Creating QR session ${id}...`);
+
+        await createSession(id, null);
+
+        const qr = await firstQr;
+
+        res.json({ success: true, id, qr });
+    } catch (error) {
+        console.error("❌ Error in /pair/qr:", error.message);
+
+        finishQrSession(id, "failed", true);
+
+        if (!res.headersSent) {
+            res.status(500).json({ error: error.message });
+        }
+    }
+});
+
+app.get("/pair/qr/:id", (req, res) => {
+    res.set("Cache-Control", "no-store");
+
+    const entry = qrPairings.get(String(req.params.id || ""));
+
+    if (!entry) {
+        return res.status(404).json({
+            state: "expired",
+            error: "QR session not found or expired."
+        });
+    }
+
+    res.json({
+        state: entry.state,
+        qr: entry.state === "waiting" ? entry.qr : null,
+        phone: entry.phone
+            ? entry.phone.slice(0, 4) + "****" + entry.phone.slice(-2)
+            : null
+    });
 });
 
 /* HEALTH CHECK */
@@ -1043,6 +1418,17 @@ app.listen(PORT, () => {
         " commands"
     );
 
+    try {
+        const baileysVersion = require(
+            "@whiskeysockets/baileys/package.json"
+        ).version;
+
+        console.log(`🧩 Baileys version: ${baileysVersion}`);
+    } catch (error) {
+        // package.json may be hidden by the package "exports" map.
+    }
+
+    prepareSessionRoot();
     restoreSessions();
 });
 
