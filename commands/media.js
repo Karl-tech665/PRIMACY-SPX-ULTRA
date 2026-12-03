@@ -12,12 +12,168 @@ try { if (process.env.YT_COOKIES) ytAgent = ytdl.createAgent(JSON.parse(process.
 const ytOpts = ytAgent ? { agent: ytAgent } : {};
 const MAX_SECONDS = 20 * 60; // refuse very long videos so the free server is not overloaded
 
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const MAX_MEDIA_BYTES = 60 * 1024 * 1024;
+
+/* YOUTUBE SEARCH */
+
+function youtubeId(text) {
+    const m = String(text || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([A-Za-z0-9_-]{11})/i);
+    return m ? m[1] : null;
+}
+
 async function firstVideo(query) {
+    const id = youtubeId(query);
+
+    if (id) {
+        try {
+            const info = await yts({ videoId: id });
+            if (info && info.title) {
+                return {
+                    url: `https://www.youtube.com/watch?v=${id}`,
+                    title: info.title,
+                    timestamp: info.timestamp,
+                    seconds: info.seconds,
+                    views: info.views,
+                    ago: info.ago,
+                    author: info.author,
+                    thumbnail: info.thumbnail
+                };
+            }
+        } catch (e) {}
+
+        return { url: `https://www.youtube.com/watch?v=${id}`, title: "YouTube", seconds: 0 };
+    }
+
     const r = await yts(query);
     return r.videos?.[0];
 }
 
-async function streamToBuffer(stream, limitBytes = 60 * 1024 * 1024) {
+function fmtViews(n) {
+    return Number(n || 0).toLocaleString("en-US");
+}
+
+function trackCard(v, heading, status) {
+    return [
+        `╭━━〔 ${heading} 〕━━⬣`,
+        `┃ 🎧 *${clip(v.title, 90)}*`,
+        v.author?.name ? `┃ 👤 ${v.author.name}` : null,
+        v.timestamp ? `┃ ⏱️ ${v.timestamp}` : null,
+        v.views ? `┃ 👁️ ${fmtViews(v.views)} views` : null,
+        v.ago ? `┃ 📅 ${v.ago}` : null,
+        `┃ 🔗 ${v.url}`,
+        `╰━━━━━━━━━━━━━━━━⬣`,
+        status ? `\n${status}` : null
+    ].filter(Boolean).join("\n");
+}
+
+async function sendCard(sock, from, msg, v, heading, status) {
+    const caption = trackCard(v, heading, status);
+
+    if (v.thumbnail) {
+        try {
+            await sock.sendMessage(from, { image: { url: v.thumbnail }, caption }, { quoted: msg });
+            return;
+        } catch (e) {}
+    }
+
+    await sock.sendMessage(from, { text: caption }, { quoted: msg });
+}
+
+/* DOWNLOAD PROVIDERS
+ *
+ * YouTube blocks downloads from free hosting servers, so the bot first asks
+ * several download services for the file and only then tries YouTube itself.
+ * Add your own with these Render variables (use {url} where the link goes):
+ *   YT_API_AUDIO=https://example.com/ytmp3?url={url}
+ *   YT_API_VIDEO=https://example.com/ytmp4?url={url}
+ */
+
+const AUDIO_PROVIDERS = [
+    u => `https://api.cod3uchiha.com/downloaders/ytmp3?url=${u}&format=mp3`,
+    u => `https://apissupreme.vercel.app/media/ytmp3?apikey=supreme&url=${u}`,
+    u => `https://api.siputzx.my.id/api/d/ytmp3?url=${u}`,
+    u => `https://api.ryzumi.vip/api/downloader/ytmp3?url=${u}`,
+    u => `https://api.vreden.my.id/api/ytmp3?url=${u}`,
+    u => `https://apis.davidcyriltech.my.id/youtube/mp3?url=${u}`,
+    u => `https://api.giftedtech.co.ke/api/download/ytmp3?apikey=gifted&url=${u}`
+];
+
+const VIDEO_PROVIDERS = [
+    u => `https://apissupreme.vercel.app/media/ytmp4?apikey=supreme&url=${u}`,
+    u => `https://apiskeith2-production-ec66.up.railway.app/download/video?url=${u}&quality=best`,
+    u => `https://api.siputzx.my.id/api/d/ytmp4?url=${u}`,
+    u => `https://api.ryzumi.vip/api/downloader/ytmp4?url=${u}`,
+    u => `https://api.vreden.my.id/api/ytmp4?url=${u}`,
+    u => `https://apis.davidcyriltech.my.id/youtube/mp4?url=${u}`,
+    u => `https://api.giftedtech.co.ke/api/download/ytmp4?apikey=gifted&url=${u}`
+];
+
+function providerList(kind) {
+    const custom = kind === "audio" ? process.env.YT_API_AUDIO : process.env.YT_API_VIDEO;
+    const list = kind === "audio" ? [...AUDIO_PROVIDERS] : [...VIDEO_PROVIDERS];
+
+    if (custom && custom.includes("{url}")) {
+        list.unshift(u => custom.replace("{url}", u));
+    }
+
+    return list;
+}
+
+// Finds the download link inside whatever JSON a provider sends back.
+function pickMediaUrl(data) {
+    const found = [];
+
+    const walk = (node, key) => {
+        if (typeof node === "string") {
+            if (/^https?:\/\//i.test(node.trim())) {
+                found.push({ key: String(key || "").toLowerCase(), url: node.trim() });
+            }
+        } else if (Array.isArray(node)) {
+            node.forEach(item => walk(item, key));
+        } else if (node && typeof node === "object") {
+            for (const [k, v] of Object.entries(node)) walk(v, k);
+        }
+    };
+
+    walk(data, "");
+
+    const bad = /\.(jpe?g|png|webp|gif)(\?|$)|ytimg\.com|thumb|cover|poster|image|youtube\.com\/watch|youtu\.be\//i;
+    const good = found.filter(f => !bad.test(f.url) && !bad.test(f.key));
+
+    const rank = f =>
+        /download|^dl$|dlink/.test(f.key) ? 0 :
+        /mp3|mp4|audio|video|media|file/.test(f.key) ? 1 :
+        /url|link/.test(f.key) ? 2 : 3;
+
+    good.sort((a, b) => rank(a) - rank(b));
+
+    return good[0]?.url || null;
+}
+
+async function fetchMedia(link) {
+    const r = await axios.get(link, {
+        responseType: "arraybuffer",
+        timeout: 120000,
+        maxContentLength: MAX_MEDIA_BYTES,
+        maxBodyLength: MAX_MEDIA_BYTES,
+        headers: { "User-Agent": UA }
+    });
+
+    const type = String(r.headers["content-type"] || "").toLowerCase();
+
+    if (/text\/html|application\/json/.test(type)) {
+        throw new Error("the link was a web page, not a file");
+    }
+
+    const buf = Buffer.from(r.data);
+
+    if (buf.length < 20000) throw new Error("the file was empty or too small");
+
+    return buf;
+}
+
+async function streamToBuffer(stream, limitBytes = MAX_MEDIA_BYTES) {
     const chunks = [];
     let size = 0;
     for await (const c of stream) {
@@ -26,6 +182,44 @@ async function streamToBuffer(stream, limitBytes = 60 * 1024 * 1024) {
         chunks.push(c);
     }
     return Buffer.concat(chunks);
+}
+
+async function getYoutubeFile(videoUrl, kind) {
+    const encoded = encodeURIComponent(videoUrl);
+
+    for (const build of providerList(kind)) {
+        let host = "provider";
+
+        try {
+            const requestUrl = build(encoded);
+            host = new URL(requestUrl).hostname;
+
+            const res = await axios.get(requestUrl, {
+                timeout: 25000,
+                headers: { "User-Agent": UA, Accept: "application/json, */*" }
+            });
+
+            const link = pickMediaUrl(res.data);
+            if (!link) throw new Error("no download link in the reply");
+
+            return await fetchMedia(link);
+        } catch (e) {
+            console.log(`[${kind}] ${host} failed: ${e.message}`);
+        }
+    }
+
+    // Last resort: ask YouTube directly (often blocked on free servers).
+    try {
+        const stream = kind === "audio"
+            ? ytdl(videoUrl, { filter: "audioonly", quality: "highestaudio", ...ytOpts })
+            : ytdl(videoUrl, { quality: "lowest", filter: "audioandvideo", ...ytOpts });
+
+        return await streamToBuffer(stream);
+    } catch (e) {
+        console.log(`[${kind}] direct YouTube failed: ${e.message}`);
+    }
+
+    throw new Error("every download source failed");
 }
 
 module.exports = [
@@ -37,16 +231,24 @@ module.exports = [
             let v;
             try {
                 try { await sock.sendPresenceUpdate("recording", from); } catch (e) {}
-                v = /^https?:\/\//i.test(q) ? { url: q, title: q, seconds: 0 } : await firstVideo(q);
+                v = await firstVideo(q);
                 if (!v) return say(sock, from, msg, "❌ No results found.");
                 if (v.seconds && v.seconds > MAX_SECONDS) return say(sock, from, msg, "❌ That track is longer than 20 minutes. Please pick a shorter one.");
-                await say(sock, from, msg, `⬇️ *${v.title}*${v.timestamp ? `  (${v.timestamp})` : ""}\n⏳ Downloading, please wait...`);
-                const buf = await streamToBuffer(ytdl(v.url, { filter: "audioonly", quality: "highestaudio", ...ytOpts }));
-                await sock.sendMessage(from, { audio: buf, mimetype: "audio/mp4", fileName: `${v.title}.mp3` }, { quoted: msg });
+
+                await sendCard(sock, from, msg, v, "🎵 𝐍𝐎𝐖 𝐏𝐋𝐀𝐘𝐈𝐍𝐆", "⏳ _Fetching your audio, please wait..._");
+
+                const buf = await getYoutubeFile(v.url, "audio");
+                const safeName = String(v.title).replace(/[\\/:*?"<>|]/g, "").slice(0, 80) || "audio";
+
+                await sock.sendMessage(from, {
+                    audio: buf,
+                    mimetype: "audio/mpeg",
+                    fileName: `${safeName}.mp3`
+                }, { quoted: msg });
             } catch (e) {
                 console.log("play failed:", e.message);
                 const info = v && v.url ? `\n\n🎵 *${v.title}*${v.timestamp ? `\n⏱️ ${v.timestamp}` : ""}\n🔗 ${v.url}` : "";
-                await say(sock, from, msg, `❌ YouTube blocked the download from this free server, so I can't send the audio file.${info}\n\n_Open the link above to listen._`);
+                await say(sock, from, msg, `❌ I could not download that song right now. All download sources are busy or blocked.${info}\n\n_Try again in a minute, or open the link above to listen._`);
             }
         }
     },
@@ -57,16 +259,24 @@ module.exports = [
             if (!q) return usage(sock, from, msg, "ytvideo <video name or YouTube link>");
             let v;
             try {
-                v = /^https?:\/\//i.test(q) ? { url: q, title: q, seconds: 0 } : await firstVideo(q);
+                v = await firstVideo(q);
                 if (!v) return say(sock, from, msg, "❌ No results found.");
                 if (v.seconds && v.seconds > 600) return say(sock, from, msg, "❌ Videos longer than 10 minutes are not supported.");
-                await say(sock, from, msg, `⬇️ *${v.title}*\n⏳ Downloading video, please wait...`);
-                const buf = await streamToBuffer(ytdl(v.url, { quality: "lowest", filter: "audioandvideo", ...ytOpts }));
-                await sock.sendMessage(from, { video: buf, caption: `🎬 ${clip(v.title, 200)}` }, { quoted: msg });
+
+                await sendCard(sock, from, msg, v, "🎬 𝐕𝐈𝐃𝐄𝐎", "⏳ _Fetching your video, please wait..._");
+
+                const buf = await getYoutubeFile(v.url, "video");
+
+                if (buf.length > 16 * 1024 * 1024) {
+                    const safeName = String(v.title).replace(/[\\/:*?"<>|]/g, "").slice(0, 80) || "video";
+                    await sock.sendMessage(from, { document: buf, mimetype: "video/mp4", fileName: `${safeName}.mp4`, caption: `🎬 ${clip(v.title, 200)}` }, { quoted: msg });
+                } else {
+                    await sock.sendMessage(from, { video: buf, mimetype: "video/mp4", caption: `🎬 ${clip(v.title, 200)}` }, { quoted: msg });
+                }
             } catch (e) {
                 console.log("ytvideo failed:", e.message);
                 const info = v && v.url ? `\n\n🎬 *${v.title}*${v.timestamp ? `\n⏱️ ${v.timestamp}` : ""}\n🔗 ${v.url}` : "";
-                await say(sock, from, msg, `❌ YouTube blocked the download from this free server, so I can't send the video file.${info}\n\n_Open the link above to watch._`);
+                await say(sock, from, msg, `❌ I could not download that video right now. All download sources are busy or blocked.${info}\n\n_Try again in a minute, or open the link above to watch._`);
             }
         }
     },
