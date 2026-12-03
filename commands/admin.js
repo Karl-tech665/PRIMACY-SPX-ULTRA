@@ -88,6 +88,58 @@ function memberAction(name, action, doneText) {
     };
 }
 
+function antilinkCommand() {
+    return {
+        name: "antilink",
+        aliases: ["nolink"],
+        async execute(sock, from, args, msg, extra = {}) {
+            if (!from.endsWith("@g.us"))
+                return say(sock, from, msg, "❌ Group only.");
+
+            const sender = who(msg, extra);
+            if (!isOwner(sender, extra) && !(await isAdmin(sock, from, sender)))
+                return say(sock, from, msg, "❌ Admin/Owner only.");
+
+            const sub = (args[0] || "").toLowerCase();
+            const action = groupSettings.get(from, "antilinkAction", "delete");
+            const actionLabel = action === "kick"
+                ? "Delete message + remove sender"
+                : "Delete message";
+
+            if (!sub || sub === "status") {
+                const state = groupSettings.get(from, "antilink", false);
+                return say(sock, from, msg,
+                    `🔗 *Antilink:* ${state ? "ON ✅" : "OFF ❌"}\n` +
+                    `⚙️ *Action:* ${actionLabel}\n\n` +
+                    `${config.PREFIX}antilink on | off | delete | kick`);
+            }
+
+            if (sub === "on") {
+                groupSettings.set(from, "antilink", true);
+                return say(sock, from, msg,
+                    `🔗 Antilink: *ON* ✅\n⚙️ Action: ${actionLabel}`);
+            }
+
+            if (sub === "off") {
+                groupSettings.set(from, "antilink", false);
+                return say(sock, from, msg,
+                    "🔗 Antilink: *OFF* ❌\nLinks are now allowed in this group.");
+            }
+
+            if (sub === "delete" || sub === "kick") {
+                groupSettings.set(from, "antilink", true);
+                groupSettings.set(from, "antilinkAction", sub);
+                return say(sock, from, msg,
+                    `🔗 Antilink: *ON* ✅\n⚙️ Action: ${sub === "kick" ? "Delete message + remove sender" : "Delete message"}` +
+                    (sub === "kick" ? "\n_I must be a group admin to remove people._" : ""));
+            }
+
+            return say(sock, from, msg,
+                `❌ Use: ${config.PREFIX}antilink on | off | delete | kick`);
+        }
+    };
+}
+
 module.exports = [
     {
         name: "mode",
@@ -276,7 +328,7 @@ module.exports = [
         }
     },
 
-    groupSwitch("antilink", "Antilink", true),
+    antilinkCommand(),
     groupSwitch("antispam", "Antispam", true),
     groupSwitch("antitag", "Antitag"),
     groupSwitch("antiviewonce", "Anti-view-once"),
