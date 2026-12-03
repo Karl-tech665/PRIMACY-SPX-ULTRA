@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -938,6 +937,23 @@ body.light-mode .scenery {
 
 <script>
 const $ = id => document.getElementById(id);
+
+/* Reads a JSON reply safely. Hosts like Render answer with an HTML page
+   while the bot is waking up or restarting, which used to show up as
+   "Unexpected token <" instead of a readable message. */
+async function readJson(response) {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {
+      error: response.ok
+        ? "The server sent an unreadable reply. Try again."
+        : "The bot is not ready yet (HTTP " + response.status + "). Wait a few seconds and try again."
+    };
+  }
+}
+
 $("year").textContent = new Date().getFullYear();
 
 /* Dark / Light mode */
@@ -1011,7 +1027,7 @@ $("pairForm").addEventListener("submit", async event => {
       body:JSON.stringify({phone:number})
     });
 
-    const data = await response.json();
+    const data = await readJson(response);
     if(!response.ok) throw new Error(data.error || "Pairing failed.");
     if(!data.code) throw new Error("No pairing code received.");
 
@@ -1051,11 +1067,41 @@ $("copyButton").addEventListener("click", async () => {
 });
 
 /* QR pairing */
+let qrPoll = null;
+let qrSessionId = null;
+let lastQrText = "";
+
+function stopQrPolling() {
+  if (qrPoll) {
+    clearInterval(qrPoll);
+    qrPoll = null;
+  }
+}
+
+function drawQr(box, text) {
+  if (text === lastQrText) return;
+  lastQrText = text;
+  box.innerHTML = "";
+  box.style.display = "block";
+  new QRCode(box, {
+    text,
+    width: 230,
+    height: 230,
+    colorDark: "#071322",
+    colorLight: "#ffffff",
+    correctLevel: QRCode.CorrectLevel.H
+  });
+}
+
 $("qrButton").addEventListener("click", async () => {
   const button = $("qrButton");
   const result = $("qrResult");
   const box = $("qrBox");
   const message = $("qrMessage");
+
+  stopQrPolling();
+  qrSessionId = null;
+  lastQrText = "";
 
   button.disabled = true;
   button.textContent = "GENERATING QR...";
@@ -1066,31 +1112,64 @@ $("qrButton").addEventListener("click", async () => {
   message.className = "message";
 
   try {
+    if (typeof QRCode === "undefined") throw new Error("QR library unavailable. Check your internet connection.");
+
     const response = await fetch("/pair/qr", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({})
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
     });
 
-    const data = await response.json();
-    if(!response.ok) throw new Error(data.error || "QR request failed.");
-    if(!data.qr) throw new Error("QR data not returned.");
-    if(typeof QRCode === "undefined") throw new Error("QR library unavailable.");
+    const data = await readJson(response);
+    if (!response.ok) throw new Error(data.error || "QR request failed.");
+    if (!data.qr || !data.id) throw new Error("QR data not returned.");
 
-    box.style.display = "block";
-    new QRCode(box,{
-      text:data.qr,
-      width:230,
-      height:230,
-      colorDark:"#071322",
-      colorLight:"#ffffff",
-      correctLevel:QRCode.CorrectLevel.H
-    });
+    qrSessionId = data.id;
+    drawQr(box, data.qr);
 
-    message.textContent = "Open WhatsApp → Linked Devices → Link a device, then scan.";
+    message.textContent = "Open WhatsApp → Linked Devices → Link a device, then scan. The code refreshes by itself.";
     message.className = "message success";
     button.textContent = "GENERATE NEW QR ↗";
-  } catch(err) {
+
+    // WhatsApp rotates the QR every ~20 seconds, so keep it up to date.
+    const mySession = data.id;
+    qrPoll = setInterval(async () => {
+      if (mySession !== qrSessionId) return;
+
+      try {
+        const r = await fetch("/pair/qr/" + encodeURIComponent(mySession), { cache: "no-store" });
+        const d = await readJson(r);
+
+        if (mySession !== qrSessionId) return;
+
+        if (d.state === "waiting" && d.qr) {
+          drawQr(box, d.qr);
+        } else if (d.state === "scanned") {
+          box.style.display = "none";
+          message.textContent = "Scanned! Linking your device, please wait...";
+          message.className = "message";
+        } else if (d.state === "connected") {
+          stopQrPolling();
+          box.style.display = "none";
+          message.textContent = "Connected" + (d.phone ? " (" + d.phone + ")" : "") + "! Check your WhatsApp for the welcome message.";
+          message.className = "message success";
+          button.textContent = "LINK ANOTHER ↗";
+        } else if (d.state === "expired" || d.state === "failed" || r.status === 404) {
+          stopQrPolling();
+          box.style.display = "none";
+          message.textContent = d.state === "failed"
+            ? "Linking failed. Generate a new QR code and try again."
+            : "This QR code expired. Generate a new one.";
+          message.className = "message error";
+          button.textContent = "RETRY QR ↗";
+        }
+      } catch {
+        /* temporary network problem - keep polling */
+      }
+    }, 2500);
+  } catch (err) {
+    stopQrPolling();
+    box.style.display = "none";
     message.textContent = err.message || "QR pairing failed.";
     message.className = "message error";
     button.textContent = "RETRY QR ↗";
@@ -1144,4 +1223,4 @@ $("qrButton").addEventListener("click", async () => {
 })();
 </script>
 </body>
-</html>
+  </html>
