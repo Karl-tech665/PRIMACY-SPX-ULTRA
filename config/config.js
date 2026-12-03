@@ -1,3 +1,5 @@
+"use strict";
+
 const path = require("path");
 
 module.exports = {
@@ -10,6 +12,11 @@ module.exports = {
 
     FOOTER_BRAND: "PRIME",
     PREFIX: process.env.PREFIX || ".",
+
+    // Baron0 WhatsApp Ban Check API
+    BANCHECK_API_KEY:
+        process.env.BANCHECK_API_KEY ||
+        "bk_v1_K8RASjZlv--HePdARhcDsG9qxn-aFVkfxq-3LK01iSlcxoMRf5gPGWjkmQBlIqhDCHOwCn1gnEYlrjcjK60M6ol4P68mmbCdCkSbQS49siImMH_yy1CGC2_M3B_uwgVoDWHghum7RgFFdqWaa-fdjaHGh0orfHsWmulmA-WzdkKYEA9qM0YSm03x5ikLJunjmGXvA-8-JAi5J0tRV4zskppxfav5hVlzod0PulmPVEaurIEj0g3BLZEeAKZKEkUKwsgLHPdR3v0tYJ429Il6cHSRrj3SGH0RGbCpH5m1icsu9vD6hfeuIu0KCCml9BcTiSkj2E2bxUNz5FNN3Mc-v393TfEF3SSjg4xRjU7-LTNhj3ZTcsUoBe9XuXq330ZgbHgiaDC3VgJ2Lm3VFw78kME0P7i3DUZKuB15cUzS1ee6WXaRCuF1cEh1Q_FKYIZAwoxG2hfyiVw_eAUwmGGZwhYX1Zr2G8RszLMuvY4iSKmp9xtmR1sVhqKJHjuOXk5bwkFZyr9D1SSo2X3bD3fBVeT51GdPBAxggADZX7WcWA9VAwhE4ntBWZH44Omf7EaLMcMrl9_5rK4D",
 
     MENU_IMAGE: path.join(__dirname, "..", "assets", "menu.jpg"),
     REPO_IMAGE: path.join(__dirname, "..", "assets", "repo.jpg"),
