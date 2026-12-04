@@ -30,6 +30,37 @@
   <img src="https://img.shields.io/badge/Commands-150%2B-brightgreen?style=flat-square">
   <img src="https://img.shields.io/badge/Protection-MAX-red?style=flat-square">
 
+  <br><br>
+
+  <p><em>A WhatsApp multi-session bot · Node.js 20+</em></p>
+
+  <table>
+    <tr>
+      <td align="center">
+        <a href="https://primacy-spx-ultra.onrender.com">
+          <img src="https://img.shields.io/badge/CONNECT_WHATSAPP-PAIR_YOUR_BOT-25D366?style=for-the-badge&logo=whatsapp&logoColor=white&labelColor=128C7E" alt="Pair Your Bot" />
+        </a>
+      </td>
+      <td align="center">
+        <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/fork">
+          <img src="https://img.shields.io/badge/MAKE_IT_YOURS-FORK_PROJECT-6E40C9?style=for-the-badge&logo=github&logoColor=white&labelColor=4B2E9E" alt="Fork Project" />
+        </a>
+      </td>
+    </tr>
+    <tr>
+      <td align="center">
+        <a href="https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA">
+          <img src="https://img.shields.io/badge/LAUNCH_PRIMACY--SPX-DEPLOY_BOT-E5484D?style=for-the-badge&logo=render&logoColor=white&labelColor=B91C1C" alt="Deploy Bot" />
+        </a>
+      </td>
+      <td align="center">
+        <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/archive/refs/heads/main.zip">
+          <img src="https://img.shields.io/badge/SOURCE_ARCHIVE-DOWNLOAD_ZIP-0A66C2?style=for-the-badge&logo=files&logoColor=white&labelColor=1D4ED8" alt="Download ZIP" />
+        </a>
+      </td>
+    </tr>
+  </table>
+
 </div>
 
 ---
