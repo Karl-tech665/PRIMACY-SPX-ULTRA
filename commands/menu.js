@@ -1,4 +1,3 @@
-
 "use strict";
 
 const fs = require("fs");
@@ -17,6 +16,11 @@ const {
 
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
 
+// Invisible padding that makes WhatsApp fold the command list under "Read more".
+// If the fold appears too early or too late on your phone, set MENU_PAD on Render
+// to a bigger or smaller number (default 1400).
+const READ_MORE = "\u200B".repeat(Number(process.env.MENU_PAD) || 1400);
+
 const DEFAULT_STYLE = "1";
 const VALID_STYLES = ["1", "2"];
 
@@ -30,11 +34,9 @@ const HIDDEN = new Set([
     "shota"
 ]);
 
-// Original categories preserved, with the three new categories first.
+// SPX (proxy, baileys, bancheck) comes first, then the original categories.
 const SECTIONS = [
-    ["PROXY", "🌐", "PROXY"],
-    ["BAILEYS", "📦", "BAILEYS"],
-    ["BANCHECK", "🔎", "BANCHECK"],
+    ["SPX", "🐙", "🐙SPX🐙"],
     ["MAIN", "🏠", "MAIN"],
     ["DOWNLOADER", "📥", "DOWNLOADER"],
     ["AI", "🤖", "AI"],
@@ -65,8 +67,8 @@ const ROOT_FILE_SECTION = {
     admin: "OWNER",
     ai: "AI",
     anime: "REACTIONS",
-    baileys: "BAILEYS",
-    bancheck: "BANCHECK",
+    baileys: "SPX",
+    bancheck: "SPX",
     converter: "CONVERT",
     core: "MAIN",
     fun: "FUN",
@@ -101,16 +103,16 @@ const EXTRA_DIR_SECTION = {
 };
 
 const NAME_SECTION = {
-    // Dedicated categories
-    proxy: "PROXY",
+    // SPX category
+    proxy: "SPX",
 
-    baileys: "BAILEYS",
-    baileysinfo: "BAILEYS",
-    libraryinfo: "BAILEYS",
+    baileys: "SPX",
+    baileysinfo: "SPX",
+    libraryinfo: "SPX",
 
-    bancheck: "BANCHECK",
-    checkban: "BANCHECK",
-    whatsappban: "BANCHECK",
+    bancheck: "SPX",
+    checkban: "SPX",
+    whatsappban: "SPX",
 
     // Main
     owner: "MAIN",
@@ -319,9 +321,10 @@ function groupCommands(registry) {
 function sectionBlock(section, names, prefix) {
     const icon = SECTION_ICON[section] || "📦";
     const title = SECTION_TITLE[section] || section;
+    const heading = title.includes(icon) ? `*${title}*` : `${icon} *${title}*`;
 
     return [
-        `╭━━〔 ${icon} *${title}* 〕━━ ${names.length}`,
+        `╭━━〔 ${heading} 〕━━ ${names.length}`,
         ...names.map(name => `┃ ✦ ${prefix}${name}`),
         "╰━━━━━━━━━━━━━━⬣"
     ].join("\n");
@@ -590,30 +593,25 @@ module.exports = {
             )
         );
 
-        const commandList = [
-            ...blocks,
+        // Header first, then the "Read more" fold, then every command.
+        const fullMenu = [
+            header,
+            READ_MORE,
+            blocks.join("\n\n"),
             "",
             FOOTER
-        ].join("\n\n");
+        ].join("\n");
 
         const style = getStyle(extra);
         const image = readImage(config.MENU_IMAGE);
 
-        // STYLE 1: Menu image with the complete menu caption.
+        // STYLE 1: Menu image, command list folded under "Read more".
         if (style === "1") {
-            const caption = [
-                header,
-                "",
-                ...blocks,
-                "",
-                FOOTER
-            ].join("\n\n");
-
             if (image) {
                 try {
                     return await sock.sendMessage(from, {
                         image,
-                        caption
+                        caption: fullMenu
                     }, { quoted: msg });
                 } catch (error) {
                     console.error(
@@ -624,19 +622,13 @@ module.exports = {
             }
 
             return sock.sendMessage(from, {
-                text: caption
+                text: fullMenu
             }, { quoted: msg });
         }
 
-        // STYLE 2: Same exact menu and layout, without the image.
+        // STYLE 2: Same menu without the image.
         return sock.sendMessage(from, {
-            text: [
-                header,
-                "",
-                ...blocks,
-                "",
-                FOOTER
-            ].join("\n\n")
+            text: fullMenu
         }, { quoted: msg });
     }
 };
