@@ -7,6 +7,8 @@
  *    OPEN REPO / PING buttons), sent with gifted-btns.
  *  - attachMenuButtons(): makes the PING button work when someone taps it.
  *    (The main message handler only reads typed text, so taps need this.)
+ *  - verifiedQuote(): the "WhatsApp Business ✓ / Contact: <name>" bubble
+ *    shown above the menu.
  */
 
 const fs = require("fs");
@@ -16,6 +18,38 @@ const path = require("path");
 const PING_ID = "primacy_menu_ping";
 
 const attached = new WeakSet();
+
+// The "WhatsApp Business ✓ / Contact: <name>" bubble shown above the menu.
+function verifiedQuote(name, phone) {
+    const number = String(phone || "0").replace(/\D/g, "") || "0";
+
+    const vcard = [
+        "BEGIN:VCARD",
+        "VERSION:3.0",
+        `N:;${name};;;`,
+        `FN:${name}`,
+        `ORG:${name};`,
+        `TEL;type=CELL;type=VOICE;waid=${number}:+${number}`,
+        `X-WA-BIZ-NAME:${name}`,
+        `X-WA-BIZ-DESCRIPTION:${name}`,
+        "END:VCARD"
+    ].join("\n");
+
+    return {
+        key: {
+            remoteJid: "status@broadcast",
+            fromMe: false,
+            participant: "13135550002@s.whatsapp.net",
+            id: "PRIMACY-MENU-QUOTE"
+        },
+        message: {
+            contactMessage: {
+                displayName: name,
+                vcard
+            }
+        }
+    };
+}
 
 function isGroupJid(jid) {
     return String(jid || "").endsWith("@g.us");
@@ -120,4 +154,4 @@ function attachMenuButtons(sock) {
     return true;
 }
 
-module.exports = { sendMenuWithButtons, attachMenuButtons, PING_ID };
+module.exports = { sendMenuWithButtons, attachMenuButtons, verifiedQuote, PING_ID };
