@@ -1,3 +1,4 @@
+
 "use strict";
 
 const fs = require("fs");
@@ -17,12 +18,10 @@ const {
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
 
 // Invisible padding that makes WhatsApp fold the command list under "Read more".
-// If the fold appears too early or too late on your phone, set MENU_PAD on Render
-// to a bigger or smaller number (default 1400).
 const READ_MORE = "\u200B".repeat(Number(process.env.MENU_PAD) || 1400);
 
 const DEFAULT_STYLE = "1";
-const VALID_STYLES = ["1", "2"];
+const VALID_STYLES = ["1", "2", "3"];
 
 const DISPLAY_OWNER = "༒♔𝕻𝖗𝖎𝖒𝖊♔༒";
 
@@ -321,7 +320,9 @@ function groupCommands(registry) {
 function sectionBlock(section, names, prefix) {
     const icon = SECTION_ICON[section] || "📦";
     const title = SECTION_TITLE[section] || section;
-    const heading = title.includes(icon) ? `*${title}*` : `${icon} *${title}*`;
+    const heading = title.includes(icon)
+        ? `*${title}*`
+        : `${icon} *${title}*`;
 
     return [
         `╭━━〔 ${heading} 〕━━ ${names.length}`,
@@ -412,9 +413,10 @@ function styleHelp(prefix, current) {
     return [
         "╭━━〔 🎨 *MENU STYLE* 〕━━⬣",
         `┃ Current style: *${current}*`,
-        "┃ 1 — Image menu with Read more command list",
-        "┃ 2 — Same menu without image",
-        `┃ Use *${prefix}menustyle 1* or *${prefix}menustyle 2*`,
+        "┃ 1 — Image menu with OPEN REPO and PING buttons",
+        "┃ 2 — Image menu without buttons",
+        "┃ 3 — Text-only menu",
+        `┃ Use *${prefix}menustyle 1*, *${prefix}menustyle 2* or *${prefix}menustyle 3*`,
         "╰━━━━━━━━━━━━━━━━━━⬣"
     ].join("\n");
 }
@@ -475,7 +477,7 @@ module.exports = {
             .toLowerCase();
 
         // Menu style settings.
-        if (["style", "1", "2"].includes(first)) {
+        if (["style", "1", "2", "3"].includes(first)) {
             const requested = first === "style"
                 ? String(args[1] || "").trim()
                 : first;
@@ -488,7 +490,7 @@ module.exports = {
 
             if (!VALID_STYLES.includes(requested)) {
                 return sock.sendMessage(from, {
-                    text: "❌ Choose menu style 1 or 2."
+                    text: "❌ Choose menu style 1, 2 or 3."
                 }, { quoted: msg });
             }
 
@@ -605,8 +607,47 @@ module.exports = {
         const style = getStyle(extra);
         const image = readImage(config.MENU_IMAGE);
 
-        // STYLE 1: Menu image, command list folded under "Read more".
+        // STYLE 1: Image menu with OPEN REPO and PING buttons.
         if (style === "1") {
+            if (image) {
+                try {
+                    return await sock.sendMessage(from, {
+                        image,
+                        caption: fullMenu,
+                        footer: FOOTER,
+                        buttons: [
+                            {
+                                buttonId: `${prefix}repo`,
+                                buttonText: {
+                                    displayText: "🌐 OPEN REPO"
+                                },
+                                type: 1
+                            },
+                            {
+                                buttonId: `${prefix}ping`,
+                                buttonText: {
+                                    displayText: "🏓 PING"
+                                },
+                                type: 1
+                            }
+                        ],
+                        headerType: 4
+                    }, { quoted: msg });
+                } catch (error) {
+                    console.error(
+                        "[PRIMACY] Menu image with buttons failed:",
+                        error.message
+                    );
+                }
+            }
+
+            return sock.sendMessage(from, {
+                text: fullMenu
+            }, { quoted: msg });
+        }
+
+        // STYLE 2: Same image menu without buttons.
+        if (style === "2") {
             if (image) {
                 try {
                     return await sock.sendMessage(from, {
@@ -620,13 +661,9 @@ module.exports = {
                     );
                 }
             }
-
-            return sock.sendMessage(from, {
-                text: fullMenu
-            }, { quoted: msg });
         }
 
-        // STYLE 2: Same menu without the image.
+        // STYLE 3: Text-only menu.
         return sock.sendMessage(from, {
             text: fullMenu
         }, { quoted: msg });
