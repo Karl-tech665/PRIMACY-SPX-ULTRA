@@ -6,6 +6,8 @@ const path = require("path");
 
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
+const { isOwner } = require("../utils/auth");
+
 const {
     formatUptime,
     getRAMUsage,
@@ -15,6 +17,11 @@ const {
 
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
 
+const DEFAULT_STYLE = "1";
+const VALID_STYLES = ["1", "2"];
+
+const DISPLAY_OWNER = "༒♔𝕻𝖗𝖎𝖒𝖊♔༒";
+
 const HIDDEN = new Set([
     "hneko",
     "hwaifu",
@@ -23,7 +30,7 @@ const HIDDEN = new Set([
     "shota"
 ]);
 
-// Menu categories, in display order.
+// Original categories preserved, with the three new categories first.
 const SECTIONS = [
     ["PROXY", "🌐", "PROXY"],
     ["BAILEYS", "📦", "BAILEYS"],
@@ -67,6 +74,7 @@ const ROOT_FILE_SECTION = {
     group: "GROUP",
     media: "DOWNLOADER",
     menu: "MAIN",
+    mode: "OWNER",
     repo: "MAIN",
     tools: "TOOLS",
     vv: "OWNER"
@@ -95,9 +103,11 @@ const EXTRA_DIR_SECTION = {
 const NAME_SECTION = {
     // Dedicated categories
     proxy: "PROXY",
+
     baileys: "BAILEYS",
     baileysinfo: "BAILEYS",
     libraryinfo: "BAILEYS",
+
     bancheck: "BANCHECK",
     checkban: "BANCHECK",
     whatsappban: "BANCHECK",
@@ -164,23 +174,14 @@ const PROTECTION_NAMES = new Set([
 
 let sourceMap = null;
 
-function readModule(file) {
-    try {
-        const exported = require(file);
-        return Array.isArray(exported) ? exported : [exported];
-    } catch {
-        return [];
-    }
-}
-
 function walk(dir) {
-    let files = [];
+    if (!fs.existsSync(dir)) return [];
 
-    if (!fs.existsSync(dir)) return files;
+    let files = [];
 
     for (const item of fs.readdirSync(dir, {
         withFileTypes: true
-    })) {
+    }).sort((a, b) => a.name.localeCompare(b.name))) {
         const full = path.join(dir, item.name);
 
         if (item.isDirectory()) {
@@ -197,17 +198,24 @@ function walk(dir) {
     return files;
 }
 
+function readModule(file) {
+    try {
+        const exported = require(file);
+        return Array.isArray(exported) ? exported : [exported];
+    } catch {
+        return [];
+    }
+}
+
 function buildSourceMap() {
     const map = new Map();
-
-    const rootDir = __dirname;
     const extraDir = path.join(__dirname, "..", "extra-commands");
 
-    for (const file of walk(rootDir)) {
+    for (const file of walk(__dirname)) {
         const base = path.basename(file, ".js");
 
-        for (const cmd of readModule(file)) {
-            const name = String(cmd?.name || "").toLowerCase();
+        for (const command of readModule(file)) {
+            const name = String(command?.name || "").toLowerCase();
 
             if (name && !map.has(name)) {
                 map.set(name, {
@@ -221,8 +229,8 @@ function buildSourceMap() {
     for (const file of walk(extraDir)) {
         const folder = path.relative(extraDir, file).split(path.sep)[0];
 
-        for (const cmd of readModule(file)) {
-            const name = String(cmd?.name || "").toLowerCase();
+        for (const command of readModule(file)) {
+            const name = String(command?.name || "").toLowerCase();
 
             if (name && !map.has(name)) {
                 map.set(name, {
@@ -236,20 +244,19 @@ function buildSourceMap() {
     return map;
 }
 
-function sectionOf(cmd) {
-    const name = String(cmd.name || "").toLowerCase();
+function sectionOf(command) {
+    const name = String(command.name || "").toLowerCase();
 
-    if (PROTECTION_NAMES.has(name)) return "PROTECTION";
-
-    if (name.startsWith("anti") && !NAME_SECTION[name]) {
+    if (
+        PROTECTION_NAMES.has(name) ||
+        (name.startsWith("anti") && !NAME_SECTION[name])
+    ) {
         return "PROTECTION";
     }
 
     if (NAME_SECTION[name]) return NAME_SECTION[name];
 
-    if (!sourceMap) {
-        sourceMap = buildSourceMap();
-    }
+    if (!sourceMap) sourceMap = buildSourceMap();
 
     const source = sourceMap.get(name);
 
@@ -270,16 +277,16 @@ function groupCommands(registry) {
     const groups = new Map();
     const seen = new Set();
 
-    const unique = registry && registry.values
+    const commands = registry?.values
         ? [...new Set(registry.values())]
         : [];
 
-    for (const cmd of unique) {
-        const name = String(cmd?.name || "").toLowerCase();
+    for (const command of commands) {
+        const name = String(command?.name || "").toLowerCase();
 
         if (
             !name ||
-            cmd.hidden ||
+            command.hidden ||
             HIDDEN.has(name) ||
             seen.has(name)
         ) {
@@ -288,7 +295,7 @@ function groupCommands(registry) {
 
         seen.add(name);
 
-        const section = sectionOf(cmd);
+        const section = sectionOf(command);
 
         if (!groups.has(section)) {
             groups.set(section, []);
@@ -301,22 +308,20 @@ function groupCommands(registry) {
         names.sort();
     }
 
-    const order = SECTIONS
-        .map(section => section[0])
-        .filter(key => groups.has(key));
-
     return {
         groups,
-        order
+        order: SECTIONS
+            .map(section => section[0])
+            .filter(key => groups.has(key))
     };
 }
 
-function sectionBlock(key, names, prefix) {
-    const icon = SECTION_ICON[key] || "📦";
-    const title = SECTION_TITLE[key] || key;
+function sectionBlock(section, names, prefix) {
+    const icon = SECTION_ICON[section] || "📦";
+    const title = SECTION_TITLE[section] || section;
 
     return [
-        `╭━━〔 ${icon} *${title}-CMD* 〕━━⬣`,
+        `╭━━〔 ${icon} *${title}* 〕━━ ${names.length}`,
         ...names.map(name => `┃ ✦ ${prefix}${name}`),
         "╰━━━━━━━━━━━━━━⬣"
     ].join("\n");
@@ -345,15 +350,39 @@ async function speedMs(msg) {
 
     const elapsed = Date.now() - seconds * 1000;
 
-    if (elapsed >= 0 && elapsed < 60000) {
+    if (
+        Number.isFinite(elapsed) &&
+        elapsed >= 0 &&
+        elapsed < 60000
+    ) {
         return Math.round(elapsed);
     }
 
     return parseInt(await getSpeed(), 10) || 0;
 }
 
-function findSection(ask, order) {
-    const wanted = ask.toUpperCase();
+function getSessionKey(extra, suffix) {
+    const session = String(extra?.sessionOwner || "")
+        .replace(/\D/g, "");
+
+    return `${session}_${suffix}`;
+}
+
+function getStyle(extra) {
+    const saved = String(
+        settingsStore.get(
+            getSessionKey(extra, "menuStyle"),
+            DEFAULT_STYLE
+        )
+    );
+
+    return VALID_STYLES.includes(saved)
+        ? saved
+        : DEFAULT_STYLE;
+}
+
+function findSection(value, order) {
+    const wanted = value.toUpperCase();
 
     return (
         order.find(key => key === wanted) ||
@@ -368,47 +397,66 @@ function findSection(ask, order) {
     );
 }
 
-function getMode(sessionOwner) {
-    const mode = settingsStore.get(
-        `${sessionOwner || ""}_mode`,
-        config.MODE || "PUBLIC"
-    );
-
-    return String(mode || "PUBLIC");
+function cleanBotName() {
+    return String(config.BOT_NAME || "PRIMACY SPX")
+        .replace(/[🔱⚜️]/gu, "")
+        .replace(/_/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() || "PRIMACY SPX";
 }
 
-function makeHeader(prefix, mode, ram, total, who, speed) {
-    const filled = Math.max(
-        0,
-        Math.min(10, Math.round((Number(ram.percent) || 0) / 10))
+function styleHelp(prefix, current) {
+    return [
+        "╭━━〔 🎨 *MENU STYLE* 〕━━⬣",
+        `┃ Current style: *${current}*`,
+        "┃ 1 — Image menu with Read more command list",
+        "┃ 2 — Same menu without image",
+        `┃ Use *${prefix}menustyle 1* or *${prefix}menustyle 2*`,
+        "╰━━━━━━━━━━━━━━━━━━⬣"
+    ].join("\n");
+}
+
+function makeHeader({
+    greeting,
+    prefix,
+    mode,
+    speed,
+    ram,
+    total
+}) {
+    const filled = Math.min(
+        10,
+        Math.max(0, Math.round((Number(ram.percent) || 0) / 10))
     );
 
-    const bar =
-        "█".repeat(filled) +
-        "░".repeat(10 - filled);
+    const bar = "█".repeat(filled) + "░".repeat(10 - filled);
 
     return [
-        `┏━━〔 ${config.BOT_NAME || "PRIMACY SPX ULTRA"} 〕`,
-        `┃ 👋 Hello, *${who}*`,
-        `┃ PREFIX: [ ${prefix} ]`,
-        `┃ OWNER: ${config.OWNER_NAME || "Prime"}`,
-        `┃ MODE: ${mode.charAt(0).toUpperCase() + mode.slice(1).toLowerCase()}`,
-        `┃ PLATFORM: ${platformName()}`,
-        `┃ SPEED: ${speed} ms`,
-        `┃ UPTIME: ${formatUptime()}`,
-        `┃ VERSION: v${config.VERSION || "2.1.0"}`,
-        `┃ USAGE: ${ram.used} MB of ${ram.total} MB`,
-        `┃ RAM: [${bar}] ${ram.percent}%`,
-        `┃ COMMANDS: ${total}`,
-        "┗━━━━━━━━━━━━",
-        "",
-        `_Tip: ${prefix}menu <section> shows one section. ${prefix}menu list shows all sections._`
+        `╭━━〔 *${cleanBotName()}* 〕━━⬣`,
+        `┃ 👋 Hello, *${greeting}*`,
+        `┃ ✦ Prefix   : [ ${prefix} ]`,
+        `┃ ✦ Owner    : ${DISPLAY_OWNER}`,
+        `┃ ✦ Mode     : ${mode}`,
+        `┃ ✦ Platform : ${platformName()}`,
+        `┃ ✦ Speed    : ${speed} ms`,
+        `┃ ✦ Uptime   : ${formatUptime()}`,
+        `┃ ✦ Version  : v${config.VERSION || "2.1.0"}`,
+        `┃ ✦ RAM      : [${bar}] ${ram.percent || 0}%`,
+        `┃ ✦ Commands : ${total}`,
+        "╰━━━━━━━━━━━━━━━━━━⬣"
     ].join("\n");
 }
 
 module.exports = {
     name: "menu",
-    aliases: ["help", "cmds", "commands", "allmenu"],
+
+    aliases: [
+        "help",
+        "cmds",
+        "commands",
+        "allmenu",
+        "menustyle"
+    ],
 
     async execute(sock, from, args, msg, extra = {}) {
         const prefix = extra.prefix || config.PREFIX || ".";
@@ -419,12 +467,53 @@ module.exports = {
             0
         );
 
-        const ask = String(args[0] || "").trim();
+        const first = String(args[0] || "")
+            .trim()
+            .toLowerCase();
+
+        // Menu style settings.
+        if (["style", "1", "2"].includes(first)) {
+            const requested = first === "style"
+                ? String(args[1] || "").trim()
+                : first;
+
+            if (!requested) {
+                return sock.sendMessage(from, {
+                    text: styleHelp(prefix, getStyle(extra))
+                }, { quoted: msg });
+            }
+
+            if (!VALID_STYLES.includes(requested)) {
+                return sock.sendMessage(from, {
+                    text: "❌ Choose menu style 1 or 2."
+                }, { quoted: msg });
+            }
+
+            const sender =
+                extra.sender ||
+                msg?.key?.participant ||
+                msg?.key?.remoteJid;
+
+            if (!isOwner(sender, extra)) {
+                return sock.sendMessage(from, {
+                    text: "❌ Owner only."
+                }, { quoted: msg });
+            }
+
+            settingsStore.set(
+                getSessionKey(extra, "menuStyle"),
+                requested
+            );
+
+            return sock.sendMessage(from, {
+                text: `✅ Menu style set to *${requested}*. Use *${prefix}menu* to preview it.`
+            }, { quoted: msg });
+        }
 
         // .menu list
-        if (ask.toLowerCase() === "list") {
-            const lines = order.map(key =>
-                `┃ ${SECTION_ICON[key]} ${prefix}menu ${key.toLowerCase()} ➜ ${groups.get(key).length}`
+        if (first === "list") {
+            const lines = order.map(section =>
+                `┃ ${SECTION_ICON[section]} ${prefix}menu ${section.toLowerCase()} ➜ ${groups.get(section).length}`
             );
 
             return sock.sendMessage(from, {
@@ -438,15 +527,15 @@ module.exports = {
             }, { quoted: msg });
         }
 
-        // .menu ai
-        if (ask) {
-            const key = findSection(ask, order);
+        // .menu section
+        if (first) {
+            const section = findSection(first, order);
 
-            if (!key) {
+            if (!section) {
                 return sock.sendMessage(from, {
                     text: [
-                        `❌ No section called *${ask}*.`,
-                        `Type *${prefix}menu list* to see the available sections.`,
+                        `❌ No section called *${first}*.`,
+                        `Type *${prefix}menu list* to see available sections.`,
                         "",
                         FOOTER
                     ].join("\n")
@@ -455,77 +544,99 @@ module.exports = {
 
             return sock.sendMessage(from, {
                 text: [
-                    sectionBlock(key, groups.get(key), prefix),
+                    sectionBlock(
+                        section,
+                        groups.get(section),
+                        prefix
+                    ),
                     "",
                     FOOTER
                 ].join("\n")
             }, { quoted: msg });
         }
 
-        // Full menu
-        const mode = getMode(extra.sessionOwner);
-        const ram = getRAMUsage();
-        const who = extra.pushName || msg?.pushName || "there";
-        const speed = await speedMs(msg);
+        // Full menu.
+        const sessionOwner = String(extra.sessionOwner || "")
+            .replace(/\D/g, "");
 
-        const header = makeHeader(
+        const mode = String(
+            settingsStore.get(
+                `${sessionOwner}_mode`,
+                config.MODE || "PUBLIC"
+            )
+        ).toUpperCase();
+
+        const ram = getRAMUsage();
+
+        const greeting =
+            extra.pushName ||
+            msg?.pushName ||
+            "there";
+
+        const header = makeHeader({
+            greeting,
             prefix,
             mode,
+            speed: await speedMs(msg),
             ram,
-            total,
-            who,
-            speed
+            total
+        });
+
+        const blocks = order.map(section =>
+            sectionBlock(
+                section,
+                groups.get(section),
+                prefix
+            )
         );
 
-        const blocks = order.map(key =>
-            sectionBlock(key, groups.get(key), prefix)
-        );
-
-        // All command categories are combined into ONE text message.
-        const fullMenu = [
-            header,
-            "",
+        const commandList = [
             ...blocks,
             "",
             FOOTER
         ].join("\n\n");
 
-        // Keep the image card, but do not split the command list.
-        const img = readImage(config.MENU_IMAGE);
-        const menuStyle = String(
-            process.env.MENU_STYLE || "image"
-        ).toLowerCase();
+        const style = getStyle(extra);
+        const image = readImage(config.MENU_IMAGE);
 
-        if (
-            img &&
-            Buffer.isBuffer(img) &&
-            menuStyle !== "text"
-        ) {
-            try {
-                await sock.sendMessage(from, {
-                    image: img,
-                    caption: header
-                }, { quoted: msg });
+        // STYLE 1: Menu image with the complete menu caption.
+        if (style === "1") {
+            const caption = [
+                header,
+                "",
+                ...blocks,
+                "",
+                FOOTER
+            ].join("\n\n");
 
-                // One complete message containing every category.
-                return sock.sendMessage(from, {
-                    text: [
-                        ...blocks,
-                        "",
-                        FOOTER
-                    ].join("\n\n")
-                });
-            } catch (error) {
-                console.log(
-                    "[PRIMACY MENU] Image send failed:",
-                    error.message
-                );
+            if (image) {
+                try {
+                    return await sock.sendMessage(from, {
+                        image,
+                        caption
+                    }, { quoted: msg });
+                } catch (error) {
+                    console.error(
+                        "[PRIMACY] Menu image send failed:",
+                        error.message
+                    );
+                }
             }
+
+            return sock.sendMessage(from, {
+                text: caption
+            }, { quoted: msg });
         }
 
-        // Text-only mode or image fallback: one complete menu message.
+        // STYLE 2: Same exact menu and layout, without the image.
         return sock.sendMessage(from, {
-            text: fullMenu
+            text: [
+                header,
+                "",
+                ...blocks,
+                "",
+                FOOTER
+            ].join("\n\n")
         }, { quoted: msg });
     }
 };
