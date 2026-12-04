@@ -1,6 +1,10 @@
 "use strict";
 
 const config = require("../config/config");
+const { swapQuoted, patchGifted } = require("./verifiedQuote");
+
+// Lets commands that send buttons (list, pair, ...) get the same bubble.
+patchGifted();
 
 /*
  * Makes every text reply the bot sends look neat and adds the
@@ -126,7 +130,11 @@ function applyStyle(sock) {
     const original = sock.sendMessage.bind(sock);
 
     sock.sendMessage = (jid, content, options) =>
-        original(jid, styleContent(jid, content), options);
+        original(
+            jid,
+            styleContent(jid, content),
+            swapQuoted(sock, options)
+        );
 
     sock.__primacyStyled = true;
 
