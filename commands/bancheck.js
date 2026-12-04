@@ -1,7 +1,7 @@
 "use strict";
 
 const { isOwner } = require("../utils/auth");
-const config = require("../Config/config");
+const config = require("../config/config");
 
 const API_BASE = "https://baron0.com";
 const API_TIMEOUT_MS = 20000;
@@ -101,7 +101,7 @@ module.exports = {
             }, { quoted: msg });
         }
 
-        const prefix = extra.prefix || ".";
+        const prefix = extra.prefix || config.PREFIX || ".";
         const input = args.filter(Boolean);
 
         if (
@@ -133,7 +133,7 @@ module.exports = {
             apiKey === "PASTE_YOUR_BARON0_API_KEY_HERE"
         ) {
             return sock.sendMessage(from, {
-                text: "❌ *BAN CHECK API KEY MISSING*\n\nAdd your Baron0 API key to `Config/config.js` and restart the bot."
+                text: "❌ *BAN CHECK API KEY MISSING*\n\nAdd your Baron0 API key to `config/config.js` and restart the bot."
             }, { quoted: msg });
         }
 
