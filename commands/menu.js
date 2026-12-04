@@ -1,4 +1,3 @@
-
 "use strict";
 
 const fs = require("fs");
@@ -7,6 +6,7 @@ const path = require("path");
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
+const { sendMenuWithButtons, attachMenuButtons } = require("../utils/menuButtons");
 
 const {
     formatUptime,
@@ -18,10 +18,12 @@ const {
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
 
 // Invisible padding that makes WhatsApp fold the command list under "Read more".
+// If the fold appears too early or too late on your phone, set MENU_PAD on Render
+// to a bigger or smaller number (default 1400).
 const READ_MORE = "\u200B".repeat(Number(process.env.MENU_PAD) || 1400);
 
 const DEFAULT_STYLE = "1";
-const VALID_STYLES = ["1", "2", "3"];
+const VALID_STYLES = ["1", "2", "3", "4"];
 
 const DISPLAY_OWNER = "༒♔𝕻𝖗𝖎𝖒𝖊♔༒";
 
@@ -317,28 +319,24 @@ function groupCommands(registry) {
     };
 }
 
-function sectionBlock(section, names, prefix) {
-    const icon = SECTION_ICON[section] || "📦";
+function sectionBlock(section, names) {
     const title = SECTION_TITLE[section] || section;
-    const heading = title.includes(icon)
-        ? `*${title}*`
-        : `${icon} *${title}*`;
 
     return [
-        `╭━━〔 ${heading} 〕━━ ${names.length}`,
-        ...names.map(name => `┃ ✦ ${prefix}${name}`),
-        "╰━━━━━━━━━━━━━━⬣"
+        `┌──❒◈ ${title} ◈`,
+        ...names.map(name => `│◈${name}`),
+        "└❒"
     ].join("\n");
 }
 
 function platformName() {
-    if (process.env.RENDER) return "Render";
-    if (process.env.DYNO) return "Heroku";
-    if (process.env.RAILWAY_ENVIRONMENT) return "Railway";
-    if (process.env.KOYEB_APP_NAME) return "Koyeb";
+    if (process.env.DYNO) return "☁️ Heroku";
+    if (process.env.RENDER) return "⚡ Render";
+    if (process.env.RAILWAY_ENVIRONMENT) return "🚆 Railway";
+    if (process.env.KOYEB_APP_NAME) return "🌐 Koyeb";
 
     return process.platform === "linux"
-        ? "Linux"
+        ? "🐧 Linux"
         : process.platform;
 }
 
@@ -409,26 +407,39 @@ function cleanBotName() {
         .trim() || "PRIMACY SPX";
 }
 
+const SMALL_CAPS = {
+    a: "ᴀ", b: "ʙ", c: "ᴄ", d: "ᴅ", e: "ᴇ", f: "ꜰ", g: "ɢ", h: "ʜ", i: "ɪ",
+    j: "ᴊ", k: "ᴋ", l: "ʟ", m: "ᴍ", n: "ɴ", o: "ᴏ", p: "ᴘ", q: "ǫ", r: "ʀ",
+    s: "ꜱ", t: "ᴛ", u: "ᴜ", v: "ᴠ", w: "ᴡ", x: "x", y: "ʏ", z: "ᴢ"
+};
+
+const sc = word => String(word).toLowerCase().replace(/[a-z]/g, c => SMALL_CAPS[c]);
+
+function modeLabel(mode) {
+    return {
+        public: "🌐 Public",
+        private: "🔒 Private",
+        group: "👥 Group Only",
+        pm: "🔒 Private"
+    }[String(mode || "").toLowerCase()] || "🌐 Public";
+}
+
 function styleHelp(prefix, current) {
     return [
         "╭━━〔 🎨 *MENU STYLE* 〕━━⬣",
         `┃ Current style: *${current}*`,
-        "┃ 1 — Image menu with OPEN REPO and PING buttons",
-        "┃ 2 — Image menu without buttons",
-        "┃ 3 — Text-only menu",
-        `┃ Use *${prefix}menustyle 1*, *${prefix}menustyle 2* or *${prefix}menustyle 3*`,
+        "┃",
+        "┃ *1* — Image + Read more + OPEN REPO / PING buttons",
+        "┃ *2* — Image + Read more (no buttons)",
+        "┃ *3* — Text only + Read more (no image)",
+        "┃ *4* — Plain boxed list, everything visible",
+        "┃",
+        `┃ Use *${prefix}menustyle 1* … *${prefix}menustyle 4*`,
         "╰━━━━━━━━━━━━━━━━━━⬣"
     ].join("\n");
 }
 
-function makeHeader({
-    greeting,
-    prefix,
-    mode,
-    speed,
-    ram,
-    total
-}) {
+function makeHeader({ prefix, mode, speed, ram, total }) {
     const filled = Math.min(
         10,
         Math.max(0, Math.round((Number(ram.percent) || 0) / 10))
@@ -436,36 +447,57 @@ function makeHeader({
 
     const bar = "█".repeat(filled) + "░".repeat(10 - filled);
 
+    const row = (label, value) => `│ *${sc(label)}:* ${value}`;
+
     return [
-        `╭━━〔 *${cleanBotName()}* 〕━━⬣`,
-        `┃ 👋 Hello, *${greeting}*`,
-        `┃ ✦ Prefix   : [ ${prefix} ]`,
-        `┃ ✦ Owner    : ${DISPLAY_OWNER}`,
-        `┃ ✦ Mode     : ${mode}`,
-        `┃ ✦ Platform : ${platformName()}`,
-        `┃ ✦ Speed    : ${speed} ms`,
-        `┃ ✦ Uptime   : ${formatUptime()}`,
-        `┃ ✦ Version  : v${config.VERSION || "2.1.0"}`,
-        `┃ ✦ RAM      : [${bar}] ${ram.percent || 0}%`,
-        `┃ ✦ Commands : ${total}`,
-        "╰━━━━━━━━━━━━━━━━━━⬣"
+        `┌──❒◈ ${cleanBotName()} ◈`,
+        row("prefix", `[ ${prefix} ]`),
+        row("owner", DISPLAY_OWNER),
+        row("mode", modeLabel(mode)),
+        row("platform", platformName()),
+        row("speed", `${speed} ms`),
+        row("uptime", formatUptime()),
+        row("version", `v${config.VERSION || "2.1.0"}`),
+        row("usage", `${ram.used} MB of ${ram.total} MB`),
+        row("ram", `[${bar}] ${ram.percent || 0}%`),
+        row("commands", total),
+        "└❒"
     ].join("\n");
 }
 
-module.exports = {
+// Uses the picture set with .setmenuimage if there is one, else assets/menu.jpg.
+function getMenuImage() {
+    try {
+        const db = require("../database");
+
+        if (db.getBotSetting("menuImageCustom")) {
+            const data = db.getBotSetting("menuImageData");
+
+            if (data) return Buffer.from(String(data), "base64");
+        }
+    } catch {
+        // fall back to the default picture
+    }
+
+    return readImage(config.MENU_IMAGE);
+}
+
+const menuCommand = {
     name: "menu",
 
     aliases: [
         "help",
         "cmds",
         "commands",
-        "allmenu",
-        "menustyle"
+        "allmenu"
     ],
 
     async execute(sock, from, args, msg, extra = {}) {
         const prefix = extra.prefix || config.PREFIX || ".";
         const { groups, order } = groupCommands(extra.commands);
+
+        // Makes the PING button on the menu work.
+        attachMenuButtons(sock);
 
         const total = [...groups.values()].reduce(
             (count, names) => count + names.length,
@@ -475,45 +507,6 @@ module.exports = {
         const first = String(args[0] || "")
             .trim()
             .toLowerCase();
-
-        // Menu style settings.
-        if (["style", "1", "2", "3"].includes(first)) {
-            const requested = first === "style"
-                ? String(args[1] || "").trim()
-                : first;
-
-            if (!requested) {
-                return sock.sendMessage(from, {
-                    text: styleHelp(prefix, getStyle(extra))
-                }, { quoted: msg });
-            }
-
-            if (!VALID_STYLES.includes(requested)) {
-                return sock.sendMessage(from, {
-                    text: "❌ Choose menu style 1, 2 or 3."
-                }, { quoted: msg });
-            }
-
-            const sender =
-                extra.sender ||
-                msg?.key?.participant ||
-                msg?.key?.remoteJid;
-
-            if (!isOwner(sender, extra)) {
-                return sock.sendMessage(from, {
-                    text: "❌ Owner only."
-                }, { quoted: msg });
-            }
-
-            settingsStore.set(
-                getSessionKey(extra, "menuStyle"),
-                requested
-            );
-
-            return sock.sendMessage(from, {
-                text: `✅ Menu style set to *${requested}*. Use *${prefix}menu* to preview it.`
-            }, { quoted: msg });
-        }
 
         // .menu list
         if (first === "list") {
@@ -532,7 +525,7 @@ module.exports = {
             }, { quoted: msg });
         }
 
-        // .menu section
+        // .menu <section>
         if (first) {
             const section = findSection(first, order);
 
@@ -549,11 +542,7 @@ module.exports = {
 
             return sock.sendMessage(from, {
                 text: [
-                    sectionBlock(
-                        section,
-                        groups.get(section),
-                        prefix
-                    ),
+                    sectionBlock(section, groups.get(section)),
                     "",
                     FOOTER
                 ].join("\n")
@@ -569,103 +558,120 @@ module.exports = {
                 `${sessionOwner}_mode`,
                 config.MODE || "PUBLIC"
             )
-        ).toUpperCase();
-
-        const ram = getRAMUsage();
-
-        const greeting =
-            extra.pushName ||
-            msg?.pushName ||
-            "there";
+        ).toLowerCase();
 
         const header = makeHeader({
-            greeting,
             prefix,
             mode,
             speed: await speedMs(msg),
-            ram,
+            ram: getRAMUsage(),
             total
         });
 
-        const blocks = order.map(section =>
-            sectionBlock(
-                section,
-                groups.get(section),
-                prefix
-            )
-        );
-
-        // Header first, then the "Read more" fold, then every command.
-        const fullMenu = [
-            header,
-            READ_MORE,
-            blocks.join("\n\n"),
-            "",
-            FOOTER
-        ].join("\n");
+        const list = order
+            .map(section => sectionBlock(section, groups.get(section)))
+            .join("\n\n");
 
         const style = getStyle(extra);
-        const image = readImage(config.MENU_IMAGE);
 
-        // STYLE 1: Image menu with OPEN REPO and PING buttons.
-        if (style === "1") {
-            if (image) {
-                try {
-                    return await sock.sendMessage(from, {
-                        image,
-                        caption: fullMenu,
-                        footer: FOOTER,
-                        buttons: [
-                            {
-                                buttonId: `${prefix}repo`,
-                                buttonText: {
-                                    displayText: "🌐 OPEN REPO"
-                                },
-                                type: 1
-                            },
-                            {
-                                buttonId: `${prefix}ping`,
-                                buttonText: {
-                                    displayText: "🏓 PING"
-                                },
-                                type: 1
-                            }
-                        ],
-                        headerType: 4
-                    }, { quoted: msg });
-                } catch (error) {
-                    console.error(
-                        "[PRIMACY] Menu image with buttons failed:",
-                        error.message
-                    );
-                }
-            }
-
+        // STYLE 4: plain boxed list, everything visible, no image.
+        if (style === "4") {
             return sock.sendMessage(from, {
-                text: fullMenu
+                text: [header, "", list, "", FOOTER].join("\n")
             }, { quoted: msg });
         }
 
-        // STYLE 2: Same image menu without buttons.
-        if (style === "2") {
-            if (image) {
-                try {
-                    return await sock.sendMessage(from, {
-                        image,
-                        caption: fullMenu
-                    }, { quoted: msg });
-                } catch (error) {
-                    console.error(
-                        "[PRIMACY] Menu image send failed:",
-                        error.message
-                    );
-                }
+        // Styles 1-3: stats box first, commands folded under "Read more".
+        const body = [header, READ_MORE, list].join("\n");
+        const caption = `${body}\n\n${FOOTER}`;
+
+        // STYLE 3: same, without the image.
+        if (style === "3") {
+            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+        }
+
+        const image = getMenuImage();
+
+        if (!image) {
+            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+        }
+
+        // STYLE 1: image + Read more + OPEN REPO and PING buttons.
+        if (style === "1") {
+            try {
+                await sendMenuWithButtons(sock, from, msg, {
+                    image,
+                    body,
+                    footer: "Powered by ⚜️PRIME⚜️",
+                    repoUrl: `https://github.com/${config.GITHUB_USER}/${config.GITHUB_REPO}`
+                });
+
+                return;
+            } catch (error) {
+                console.error(
+                    "[PRIMACY] Menu buttons failed, sending style 2 instead:",
+                    error.message
+                );
             }
         }
 
-        // STYLE 3: Text-only menu.
+        // STYLE 2 (and the fallback for style 1): image + Read more, no buttons.
+        try {
+            return await sock.sendMessage(from, {
+                image,
+                caption
+            }, { quoted: msg });
+        } catch (error) {
+            console.error(
+                "[PRIMACY] Menu image send failed:",
+                error.message
+            );
+
+            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+        }
+    }
+};
+
+const menuStyleCommand = {
+    name: "menustyle",
+    aliases: ["setmenu", "menuset"],
+
+    async execute(sock, from, args, msg, extra = {}) {
+        const prefix = extra.prefix || config.PREFIX || ".";
+        const requested = String(args[0] || "").trim();
+
+        if (!requested) {
+            return sock.sendMessage(from, {
+                text: styleHelp(prefix, getStyle(extra))
+            }, { quoted: msg });
+        }
+
+        if (!VALID_STYLES.includes(requested)) {
+            return sock.sendMessage(from, {
+                text: "❌ Choose a menu style from 1 to 4."
+            }, { quoted: msg });
+        }
+
+        const sender =
+            extra.sender ||
+            msg?.key?.participant ||
+            msg?.key?.remoteJid;
+
+        if (!isOwner(sender, extra)) {
+            return sock.sendMessage(from, {
+                text: "❌ Owner only."
+            }, { quoted: msg });
+        }
+
+        settingsStore.set(
+            getSessionKey(extra, "menuStyle"),
+            requested
+        );
+
         return sock.sendMessage(from, {
-            text: fullMenu
+            text: `✅ Menu style set to *${requested}*. Send *${prefix}menu* to see it.`
         }, { quoted: msg });
     }
 };
+
+module.exports = [menuCommand, menuStyleCommand];
