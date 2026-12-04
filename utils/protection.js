@@ -1,9 +1,9 @@
 const { isAdmin } = require('./auth');
-const groupSettings = require('./groupSettingsStore');
+const database = require('../database');
 
 const spamTracker = new Map();
 
-// A small built-in list for .antibadword. Ask me to add your own words and I'll extend this.
+// Built-in list for .antibadword. Ask me to add your own words and I'll extend this.
 const BAD_WORDS = ['fuck', 'nigger', 'bitch', 'cunt', 'asshole', 'whore'];
 
 function mediaKind(m) {
@@ -21,9 +21,37 @@ function isViewOnce(raw) {
         raw?.ephemeralMessage?.message?.viewOnceMessage || raw?.ephemeralMessage?.message?.viewOnceMessageV2);
 }
 
-async function warnAndDelete(sock, from, sender, msg, label) {
+// Carries out whichever action a feature is configured for.
+// "delete" removes the message quietly. "warn" also posts a warning.
+// "kick" removes the message and the sender, with an announcement.
+async function applyAction(sock, from, sender, msg, action, label) {
     try { await sock.sendMessage(from, { delete: msg.key }); } catch (e) {}
-    await sock.sendMessage(from, { text: `⚠️ *${label}*\n@${sender.split('@')[0]}, that isn't allowed here.`, mentions: [sender] });
+
+    if (action === 'kick') {
+        let removed = false;
+        try {
+            await sock.groupParticipantsUpdate(from, [sender], 'remove');
+            removed = true;
+        } catch (e) {}
+
+        await sock.sendMessage(from, {
+            text: removed
+                ? `🚫 *${label}*\n@${sender.split('@')[0]} was removed.`
+                : `⚠️ *${label}*\n@${sender.split('@')[0]} triggered this, but I could not remove them.\nMake me a group admin first.`,
+            mentions: [sender]
+        });
+        return;
+    }
+
+    if (action === 'warn') {
+        await sock.sendMessage(from, {
+            text: `⚠️ *${label}*\n@${sender.split('@')[0]}, that isn't allowed here.`,
+            mentions: [sender]
+        });
+        return;
+    }
+
+    // action === 'delete' (default): message already removed above.
 }
 
 // `raw` is msg.message exactly as it arrived (before unwrapping), needed to spot view-once media.
@@ -33,65 +61,85 @@ async function enforceProtection(sock, from, sender, msg, text, m) {
         const senderIsAdmin = await isAdmin(sock, from, sender);
         if (senderIsAdmin || msg.key.fromMe) return false;
 
-        const on = (name, def = true) => groupSettings.get(from, name, def);
+        // Reads from the SAME store every .anti* command writes to
+        // (database/groups.json via database/index.js). The old
+        // utils/groupSettingsStore.js file is no longer written to by any
+        // command, so reading from it here made every toggle a no-op -
+        // this is the actual fix for "antilink off still detects links".
+        const settings = database.getGroupSettings(from) || {};
+
+        const on = (key) => !!settings[key];
+        const actionOf = (key, allowed, fallback = 'delete') => {
+            const value = settings[key];
+            return allowed.includes(value) ? value : fallback;
+        };
+
         const raw = msg.message;
         const kind = mediaKind(m);
 
-        // Antilink is OFF unless an admin turns it on with .antilink on
-        if (on('antilink', false)) {
+        if (on('antilink')) {
             const linkRegex = /(https?:\/\/[^\s]+|www\.[^\s]+|wa\.me\/[^\s]+|chat\.whatsapp\.com\/[^\s]+)/i;
             if (linkRegex.test(text)) {
-                const action = groupSettings.get(from, 'antilinkAction', 'delete');
-
-                if (action === 'kick') {
-                    try { await sock.sendMessage(from, { delete: msg.key }); } catch (e) {}
-                    let removed = false;
-                    try {
-                        await sock.groupParticipantsUpdate(from, [sender], 'remove');
-                        removed = true;
-                    } catch (e) {}
-                    await sock.sendMessage(from, {
-                        text: removed
-                            ? `🚫 *ANTILINK*\n@${sender.split('@')[0]} was removed for sending a link.`
-                            : `⚠️ *ANTILINK*\n@${sender.split('@')[0]} sent a link, but I could not remove them.\nMake me a group admin first.`,
-                        mentions: [sender]
-                    });
-                } else {
-                    await warnAndDelete(sock, from, sender, msg, 'ANTILINK DETECTED!\nLinks are not allowed here.');
-                }
-
+                await applyAction(sock, from, sender, msg, actionOf('antilinkAction', ['delete', 'warn', 'kick']), 'ANTILINK');
                 return true;
             }
         }
 
-        if (on('antitag', false)) {
+        if (on('antitag')) {
             const mentioned = m?.extendedTextMessage?.contextInfo?.mentionedJid?.length || 0;
-            if (mentioned >= 5) { await warnAndDelete(sock, from, sender, msg, 'ANTITAG DETECTED!\nTagging too many people at once is not allowed.'); return true; }
+            if (mentioned >= 5) {
+                await applyAction(sock, from, sender, msg, actionOf('antitagAction', ['delete', 'kick']), 'ANTITAG');
+                return true;
+            }
         }
 
-        if (on('antiviewonce', false) && isViewOnce(raw)) { await warnAndDelete(sock, from, sender, msg, 'ANTI-VIEW-ONCE!\nView-once media is not allowed here.'); return true; }
-        if (on('antisticker', false) && kind === 'sticker') { await warnAndDelete(sock, from, sender, msg, 'ANTISTICKER!\nStickers are not allowed here.'); return true; }
-        if (on('antigif', false) && kind === 'gif') { await warnAndDelete(sock, from, sender, msg, 'ANTIGIF!\nGIFs are not allowed here.'); return true; }
-        if (on('antiimage', false) && kind === 'image') { await warnAndDelete(sock, from, sender, msg, 'ANTIIMAGE!\nImages are not allowed here.'); return true; }
-        if (on('antiaudio', false) && kind === 'audio') { await warnAndDelete(sock, from, sender, msg, 'ANTIAUDIO!\nAudio messages are not allowed here.'); return true; }
-        if (on('anticontact', false) && kind === 'contact') { await warnAndDelete(sock, from, sender, msg, 'ANTICONTACT!\nSharing contact cards is not allowed here.'); return true; }
+        if (on('antiviewonce') && isViewOnce(raw)) {
+            await applyAction(sock, from, sender, msg, actionOf('antiviewonceAction', ['delete', 'warn', 'kick']), 'ANTI-VIEW-ONCE');
+            return true;
+        }
+        if (on('antisticker') && kind === 'sticker') {
+            await applyAction(sock, from, sender, msg, actionOf('antistickerAction', ['delete', 'warn', 'kick']), 'ANTISTICKER');
+            return true;
+        }
+        if (on('antigif') && kind === 'gif') {
+            await applyAction(sock, from, sender, msg, actionOf('antigifAction', ['delete', 'warn', 'kick']), 'ANTIGIF');
+            return true;
+        }
+        if (on('antiimage') && kind === 'image') {
+            await applyAction(sock, from, sender, msg, actionOf('antiimageAction', ['delete', 'warn', 'kick']), 'ANTIIMAGE');
+            return true;
+        }
+        if (on('antiaudio') && kind === 'audio') {
+            await applyAction(sock, from, sender, msg, actionOf('antiaudioAction', ['delete', 'warn', 'kick']), 'ANTIAUDIO');
+            return true;
+        }
+        if (on('anticontact') && kind === 'contact') {
+            await applyAction(sock, from, sender, msg, actionOf('anticontactAction', ['delete', 'warn', 'kick']), 'ANTICONTACT');
+            return true;
+        }
 
-        if (on('antibadword', false) && text) {
+        if (on('antibadword') && text) {
             const low = text.toLowerCase();
-            if (BAD_WORDS.some(w => low.includes(w))) { await warnAndDelete(sock, from, sender, msg, 'ANTIBADWORD!\nPlease keep the language clean here.'); return true; }
+            if (BAD_WORDS.some(w => low.includes(w))) {
+                await applyAction(sock, from, sender, msg, actionOf('antibadwordAction', ['delete', 'warn', 'kick']), 'ANTIBADWORD');
+                return true;
+            }
         }
 
-        if (on('antispam')) {
+        if (on('antiSpam')) {
             const now = Date.now();
             const userKey = `${from}_${sender}`;
+            const limit = settings.antiSpamLimit || 5;
+            const windowMs = (settings.antiSpamWindow || 5) * 1000;
+
             if (!spamTracker.has(userKey)) {
                 spamTracker.set(userKey, { count: 1, startTime: now });
             } else {
                 const data = spamTracker.get(userKey);
-                if (now - data.startTime < 3000) {
+                if (now - data.startTime < windowMs) {
                     data.count++;
-                    if (data.count >= 4) {
-                        await warnAndDelete(sock, from, sender, msg, 'SPAM DETECTED!\nPlease slow down.');
+                    if (data.count >= limit) {
+                        await applyAction(sock, from, sender, msg, actionOf('antiSpamAction', ['delete', 'warn', 'kick']), 'ANTISPAM');
                         spamTracker.delete(userKey);
                         return true;
                     }
@@ -100,8 +148,13 @@ async function enforceProtection(sock, from, sender, msg, text, m) {
                 }
             }
         }
+
         if (spamTracker.size > 5000) spamTracker.clear();
+
         return false;
-    } catch (e) { return false; }
+    } catch (e) {
+        return false;
+    }
 }
+
 module.exports = { enforceProtection };
