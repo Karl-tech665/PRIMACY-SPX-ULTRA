@@ -6,7 +6,7 @@ const path = require("path");
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
-const { sendMenuWithButtons, attachMenuButtons } = require("../utils/menuButtons");
+const { sendMenuWithButtons, attachMenuButtons, verifiedQuote } = require("../utils/menuButtons");
 
 const {
     formatUptime,
@@ -25,7 +25,9 @@ const READ_MORE = "\u200B".repeat(Number(process.env.MENU_PAD) || 1400);
 const DEFAULT_STYLE = "1";
 const VALID_STYLES = ["1", "2", "3", "4"];
 
-const DISPLAY_OWNER = "༒♔𝕻𝖗𝖎𝖒𝖊♔༒";
+// Plain letters on purpose: fancy symbols make that line taller and leave gaps.
+// Change the name here, or set OWNER_DISPLAY_NAME in your Heroku config vars.
+const DISPLAY_OWNER = process.env.OWNER_DISPLAY_NAME || "Prime";
 
 const HIDDEN = new Set([
     "hneko",
@@ -574,6 +576,10 @@ const menuCommand = {
 
         const style = getStyle(extra);
 
+        // The "WhatsApp Business ✓ / Contact" bubble shown above styles 1-3.
+        const phone = String(sock.user?.id || "").split(":")[0].split("@")[0];
+        const card = verifiedQuote(cleanBotName(), phone);
+
         // STYLE 4: plain boxed list, everything visible, no image.
         if (style === "4") {
             return sock.sendMessage(from, {
@@ -587,19 +593,19 @@ const menuCommand = {
 
         // STYLE 3: same, without the image.
         if (style === "3") {
-            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+            return sock.sendMessage(from, { text: caption }, { quoted: card });
         }
 
         const image = getMenuImage();
 
         if (!image) {
-            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+            return sock.sendMessage(from, { text: caption }, { quoted: card });
         }
 
         // STYLE 1: image + Read more + OPEN REPO and PING buttons.
         if (style === "1") {
             try {
-                await sendMenuWithButtons(sock, from, msg, {
+                await sendMenuWithButtons(sock, from, card, {
                     image,
                     body,
                     footer: "Powered by ⚜️PRIME⚜️",
@@ -620,14 +626,14 @@ const menuCommand = {
             return await sock.sendMessage(from, {
                 image,
                 caption
-            }, { quoted: msg });
+            }, { quoted: card });
         } catch (error) {
             console.error(
                 "[PRIMACY] Menu image send failed:",
                 error.message
             );
 
-            return sock.sendMessage(from, { text: caption }, { quoted: msg });
+            return sock.sendMessage(from, { text: caption }, { quoted: card });
         }
     }
 };
