@@ -4,10 +4,14 @@
  * Menu buttons.
  *
  *  - sendMenuWithButtons(): the style-1 menu card (picture, text, and the
- *    OPEN REPO / PING buttons) built straight from Baileys.
+ *    OPEN REPO / PING buttons), sent with gifted-btns.
  *  - attachMenuButtons(): makes the PING button work when someone taps it.
  *    (The main message handler only reads typed text, so taps need this.)
  */
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 
 const PING_ID = "primacy_menu_ping";
 
@@ -17,89 +21,41 @@ function isGroupJid(jid) {
     return String(jid || "").endsWith("@g.us");
 }
 
+// gifted-btns wants a file path or URL for the picture, so a Buffer is saved first.
+function imageSource(image) {
+    if (image && typeof image === "object" && image.url) return { url: image.url };
+
+    const file = path.join(os.tmpdir(), "primacy-menu-image.jpg");
+    fs.writeFileSync(file, image);
+
+    return { url: file };
+}
+
 async function sendMenuWithButtons(sock, from, quoted, { image, body, footer, repoUrl }) {
-    const {
-        generateWAMessageFromContent,
-        prepareWAMessageMedia,
-        proto
-    } = require("@whiskeysockets/baileys");
+    // Same button library the rest of the bot already uses.
+    const { sendButtons } = require("gifted-btns");
 
-    const media = await prepareWAMessageMedia(
-        { image },
-        { upload: sock.waUploadToServer }
-    );
-
-    const buttons = [
-        {
-            name: "cta_url",
-            buttonParamsJson: JSON.stringify({
-                display_text: "🔗 OPEN REPO",
-                url: repoUrl,
-                merchant_url: repoUrl
-            })
-        },
-        {
-            name: "quick_reply",
-            buttonParamsJson: JSON.stringify({
-                display_text: "📍 PING",
-                id: PING_ID
-            })
-        }
-    ];
-
-    const content = {
-        viewOnceMessage: {
-            message: {
-                messageContextInfo: {
-                    deviceListMetadata: {},
-                    deviceListMetadataVersion: 2
-                },
-                interactiveMessage: proto.Message.InteractiveMessage.create({
-                    body: proto.Message.InteractiveMessage.Body.create({ text: body }),
-                    footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }),
-                    header: proto.Message.InteractiveMessage.Header.create({
-                        ...media,
-                        hasMediaAttachment: true
-                    }),
-                    nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-                        buttons
-                    })
+    await sendButtons(sock, from, {
+        title: "",
+        text: body,
+        footer,
+        image: imageSource(image),
+        buttons: [
+            {
+                name: "cta_url",
+                buttonParamsJson: JSON.stringify({
+                    display_text: "🔗 OPEN REPO",
+                    url: repoUrl
                 })
+            },
+            {
+                id: PING_ID,
+                text: "📍 PING"
             }
-        }
-    };
+        ]
+    }, { quoted });
 
-    const waMessage = generateWAMessageFromContent(from, content, {
-        quoted,
-        userJid: sock.user.id
-    });
-
-    const additionalNodes = [
-        {
-            tag: "biz",
-            attrs: {},
-            content: [
-                {
-                    tag: "interactive",
-                    attrs: { type: "native_flow", v: "1" },
-                    content: [
-                        { tag: "native_flow", attrs: { v: "9", name: "mixed" } }
-                    ]
-                }
-            ]
-        }
-    ];
-
-    if (!isGroupJid(from)) {
-        additionalNodes.push({ tag: "bot", attrs: { biz_bot: "1" } });
-    }
-
-    await sock.relayMessage(from, waMessage.message, {
-        messageId: waMessage.key.id,
-        additionalNodes
-    });
-
-    return waMessage;
+    console.log("[PRIMACY] Style 1 menu sent with buttons");
 }
 
 function getTapId(message) {
