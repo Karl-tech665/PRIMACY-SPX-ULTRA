@@ -8,6 +8,7 @@ const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 const { pickMedia, findQuotedContext } = require("../utils/media");
 
 const MAX_SIZE_MB = 50;
+
 const DEFAULT_SHOW_SENDER = false;
 const DEFAULT_SHOW_FILE = false;
 const DEFAULT_SHOW_ORIGINAL = false;
@@ -23,7 +24,11 @@ const quietLogger = {
 };
 
 function say(sock, chatId, msg, text) {
-    return sock.sendMessage(chatId, { text }, { quoted: msg });
+    return sock.sendMessage(
+        chatId,
+        { text },
+        { quoted: msg }
+    );
 }
 
 function cleanNumber(value) {
@@ -39,16 +44,18 @@ function extractViewOnceMedia(message) {
     let current = message;
     let viewOnceWrapper = false;
 
+    const wrapperKeys = [
+        "ephemeralMessage",
+        "viewOnceMessage",
+        "viewOnceMessageV2",
+        "viewOnceMessageV2Extension",
+        "documentWithCaptionMessage"
+    ];
+
     for (let i = 0; i < 10 && current; i++) {
         let next = null;
 
-        for (const key of [
-            "ephemeralMessage",
-            "viewOnceMessage",
-            "viewOnceMessageV2",
-            "viewOnceMessageV2Extension",
-            "documentWithCaptionMessage"
-        ]) {
+        for (const key of wrapperKeys) {
             if (current[key]?.message) {
                 if (key.startsWith("viewOnceMessage")) {
                     viewOnceWrapper = true;
@@ -60,6 +67,7 @@ function extractViewOnceMedia(message) {
         }
 
         if (!next) break;
+
         current = next;
     }
 
@@ -84,6 +92,7 @@ function extractViewOnceMedia(message) {
 
 function getPreferences(chatId) {
     const all = settingsStore.get("vv_preferences", {});
+
     const saved = all && typeof all === "object"
         ? all[chatId]
         : null;
@@ -92,10 +101,13 @@ function getPreferences(chatId) {
         customCaption:
             saved?.customCaption ??
             `*Retrieved by ${config.BOT_NAME}*`,
+
         showSenderInfo:
             saved?.showSenderInfo ?? DEFAULT_SHOW_SENDER,
+
         showFileInfo:
             saved?.showFileInfo ?? DEFAULT_SHOW_FILE,
+
         showOriginalCaption:
             saved?.showOriginalCaption ?? DEFAULT_SHOW_ORIGINAL
     };
@@ -103,11 +115,13 @@ function getPreferences(chatId) {
 
 function savePreferences(chatId, preferences) {
     const all = settingsStore.get("vv_preferences", {});
+
     const next = all && typeof all === "object"
         ? { ...all }
         : {};
 
     next[chatId] = preferences;
+
     settingsStore.set("vv_preferences", next);
 }
 
@@ -130,7 +144,9 @@ function buildCaption(preferences, mediaInfo, senderNumber) {
         preferences.showOriginalCaption &&
         mediaInfo.node.caption
     ) {
-        parts.push(`Original caption: ${mediaInfo.node.caption}`);
+        parts.push(
+            `Original caption: ${mediaInfo.node.caption}`
+        );
     }
 
     return parts.join("\n");
@@ -139,11 +155,16 @@ function buildCaption(preferences, mediaInfo, senderNumber) {
 function makeQuotedMessage(msg, context) {
     return {
         key: {
-            remoteJid: context.remoteJid || msg.key.remoteJid,
+            remoteJid:
+                context.remoteJid || msg.key.remoteJid,
+
             id: context.stanzaId,
+
             participant: context.participant,
+
             fromMe: Boolean(context.fromMe)
         },
+
         message: context.quotedMessage
     };
 }
@@ -167,7 +188,11 @@ async function downloadQuotedMedia(sock, quotedMessage) {
 
 module.exports = {
     name: "vv",
-    aliases: ["viewonce", "reveal", "readviewonce"],
+    aliases: [
+        "viewonce",
+        "reveal",
+        "readviewonce"
+    ],
     description: "Retrieve view-once media from a quoted message",
     category: "utility",
 
@@ -182,12 +207,21 @@ module.exports = {
         }
 
         const chatId = msg?.key?.remoteJid || from;
-        const subCommand = String(args[0] || "").toLowerCase();
-        const preferences = getPreferences(chatId);
-        const prefix = extra.prefix || config.PREFIX || ".";
 
+        const subCommand = String(
+            args[0] || ""
+        ).toLowerCase();
+
+        const preferences = getPreferences(chatId);
+
+        const prefix =
+            extra.prefix || config.PREFIX || ".";
+
+        // Caption settings
         if (subCommand === "caption") {
-            const action = String(args[1] || "").toLowerCase();
+            const action = String(
+                args[1] || ""
+            ).toLowerCase();
 
             if (action === "set") {
                 const value = args.slice(2).join(" ");
@@ -202,7 +236,9 @@ module.exports = {
                 }
 
                 preferences.customCaption =
-                    value.toLowerCase() === "none" ? "" : value;
+                    value.toLowerCase() === "none"
+                        ? ""
+                        : value;
 
                 savePreferences(chatId, preferences);
 
@@ -210,7 +246,11 @@ module.exports = {
                     sock,
                     from,
                     msg,
-                    `✅ VV caption ${preferences.customCaption ? "updated" : "disabled"}.`
+                    `✅ VV caption ${
+                        preferences.customCaption
+                            ? "updated"
+                            : "disabled"
+                    }.`
                 );
             }
 
@@ -233,7 +273,9 @@ module.exports = {
                     sock,
                     from,
                     msg,
-                    `Current caption: ${preferences.customCaption || "Disabled"}`
+                    `Current caption: ${
+                        preferences.customCaption || "Disabled"
+                    }`
                 );
             }
 
@@ -245,15 +287,27 @@ module.exports = {
             ].join("\n"));
         }
 
+        // Optional information settings
         if (subCommand === "info") {
-            const action = String(args[1] || "").toLowerCase();
-            const type = String(args[2] || "").toLowerCase();
+            const action = String(
+                args[1] || ""
+            ).toLowerCase();
+
+            const type = String(
+                args[2] || ""
+            ).toLowerCase();
 
             if (action === "status") {
                 return say(sock, from, msg, [
-                    `Sender info: ${preferences.showSenderInfo ? "ON" : "OFF"}`,
-                    `File info: ${preferences.showFileInfo ? "ON" : "OFF"}`,
-                    `Original caption: ${preferences.showOriginalCaption ? "ON" : "OFF"}`
+                    `Sender info: ${
+                        preferences.showSenderInfo ? "ON" : "OFF"
+                    }`,
+                    `File info: ${
+                        preferences.showFileInfo ? "ON" : "OFF"
+                    }`,
+                    `Original caption: ${
+                        preferences.showOriginalCaption ? "ON" : "OFF"
+                    }`
                 ].join("\n"));
             }
 
@@ -261,12 +315,10 @@ module.exports = {
                 !["on", "off"].includes(action) ||
                 !["sender", "file", "original"].includes(type)
             ) {
-                return say(
-                    sock,
-                    from,
-                    msg,
-                    `Usage: ${prefix}vv info on|off sender|file|original\n${prefix}vv info status`
-                );
+                return say(sock, from, msg, [
+                    `Usage: ${prefix}vv info on|off sender|file|original`,
+                    `${prefix}vv info status`
+                ].join("\n"));
             }
 
             const enabled = action === "on";
@@ -293,19 +345,32 @@ module.exports = {
             );
         }
 
+        // Preferences display
         if (["settings", "prefs"].includes(subCommand)) {
             return say(sock, from, msg, [
                 "╭━━〔 ⚙️ *VV SETTINGS* 〕━━⬣",
-                `┃ Caption: ${preferences.customCaption || "Disabled"}`,
-                `┃ Sender info: ${preferences.showSenderInfo ? "ON" : "OFF"}`,
-                `┃ File info: ${preferences.showFileInfo ? "ON" : "OFF"}`,
-                `┃ Original caption: ${preferences.showOriginalCaption ? "ON" : "OFF"}`,
+                `┃ Caption: ${
+                    preferences.customCaption || "Disabled"
+                }`,
+                `┃ Sender info: ${
+                    preferences.showSenderInfo ? "ON" : "OFF"
+                }`,
+                `┃ File info: ${
+                    preferences.showFileInfo ? "ON" : "OFF"
+                }`,
+                `┃ Original caption: ${
+                    preferences.showOriginalCaption ? "ON" : "OFF"
+                }`,
                 "╰━━━━━━━━━━━━━━━━━━⬣"
             ].join("\n"));
         }
 
+        // Help and cache commands
         if (["help", "clean", "clear"].includes(subCommand)) {
-            if (subCommand === "clean" || subCommand === "clear") {
+            if (
+                subCommand === "clean" ||
+                subCommand === "clear"
+            ) {
                 return say(
                     sock,
                     from,
@@ -326,6 +391,7 @@ module.exports = {
             ].join("\n"));
         }
 
+        // Find the replied-to message
         const context = findQuotedContext(msg?.message);
 
         if (!context?.quotedMessage) {
@@ -337,7 +403,9 @@ module.exports = {
             );
         }
 
-        const mediaInfo = extractViewOnceMedia(context.quotedMessage);
+        const mediaInfo = extractViewOnceMedia(
+            context.quotedMessage
+        );
 
         if (!mediaInfo) {
             return say(
@@ -348,10 +416,16 @@ module.exports = {
             );
         }
 
-        const quotedMessage = makeQuotedMessage(msg, context);
+        const quotedMessage = makeQuotedMessage(
+            msg,
+            context
+        );
+
         const here = subCommand === "here";
 
-        const ownerNumber = cleanNumber(extra.sessionOwner);
+        const ownerNumber = cleanNumber(
+            extra.sessionOwner
+        );
 
         const ownerJid = ownerNumber
             ? `${ownerNumber}@s.whatsapp.net`
@@ -376,8 +450,13 @@ module.exports = {
                 quotedMessage
             );
 
-            if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-                throw new Error("WhatsApp returned an empty media file.");
+            if (
+                !Buffer.isBuffer(buffer) ||
+                buffer.length === 0
+            ) {
+                throw new Error(
+                    "WhatsApp returned an empty media file."
+                );
             }
 
             const sizeMB = buffer.length / (1024 * 1024);
@@ -430,13 +509,18 @@ module.exports = {
                 );
             }
         } catch (error) {
-            console.error("[PRIMACY] VV retrieval failed:", error);
+            console.error(
+                "[PRIMACY] VV retrieval failed:",
+                error
+            );
 
             return say(
                 sock,
                 from,
                 msg,
-                `❌ Could not retrieve that media: ${error.message || "Unknown download error"}`
+                `❌ Could not retrieve that media: ${
+                    error.message || "Unknown download error"
+                }`
             );
         }
     }
