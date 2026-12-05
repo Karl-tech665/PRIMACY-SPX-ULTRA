@@ -1,4 +1,3 @@
-
 {
   "name": "PRIMACY-SPX-ULTRA",
   "description": "PRIMACY SPX ULTRA - Premium Multi-Session WhatsApp Bot",
@@ -13,14 +12,14 @@
   "logo": "https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/main/assets/menu.jpg",
   "env": {
     "SESSION_ID": {
-      "description": "Paste your WhatsApp session ID here to restore an existing session.",
-      "value": "",
-      "required": false
-    },
-    "OWNER_NUMBER": {
-      "description": "Bot owner's WhatsApp number with country code, digits only. Example: 254712345678",
+      "description": "PRIMACY SPX ULTRA session ID (PRIMACY-SPX:~...) - get yours on the pairing page.",
       "value": "",
       "required": true
+    },
+    "OWNER_NUMBER": {
+      "description": "Optional. Extra bot owner WhatsApp number with country code, digits only. The number in your session ID is already the owner.",
+      "value": "",
+      "required": false
     },
     "OWNER_NAME": {
       "description": "Bot owner's display name.",
@@ -53,4 +52,4 @@
       "required": false
     }
   }
-}
+    }
