@@ -1,123 +1,124 @@
-const axios = require("axios");
-const { getBuffer } = require("./net");
+𝐜𝐨𝐧𝐬𝐭 𝐚𝐱𝐢𝐨𝐬 = 𝐫𝐞𝐪𝐮𝐢𝐫𝐞("𝐚𝐱𝐢𝐨𝐬");
+𝐜𝐨𝐧𝐬𝐭 { 𝐠𝐞𝐭𝐁𝐮𝐟𝐟𝐞𝐫 } = 𝐫𝐞𝐪𝐮𝐢𝐫𝐞("./𝐧𝐞𝐭");
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+𝐜𝐨𝐧𝐬𝐭 𝐬𝐥𝐞𝐞𝐩 = (𝐦𝐬) => 𝐧𝐞𝐰 𝐏𝐫𝐨𝐦𝐢𝐬𝐞(𝐫 => 𝐬𝐞𝐭𝐓𝐢𝐦𝐞𝐨𝐮𝐭(𝐫, 𝐦𝐬));
 
-// ─── Gemini (needs GEMINI_API_KEY) ───
-// Google retires old model names often, so instead of hard-coding one we ask Google which models this key
-// can use. Stable models are tried first (preview models are the ones that are often "overloaded"), and if
-// one is busy the next one is tried. To force a model yourself, set GEMINI_MODEL on Render.
-let cachedModels = null;
-let cachedAt = 0;
+// ─── 𝐆𝐞𝐦𝐢𝐧𝐢 (𝐧𝐞𝐞𝐝𝐬 𝐆𝐄𝐌𝐈𝐍𝐈_𝐀𝐏𝐈_𝐊𝐄𝐘) ───
+// 𝐆𝐨𝐨𝐠𝐥𝐞 𝐫𝐞𝐭𝐢𝐫𝐞𝐬 𝐨𝐥𝐝 𝐦𝐨𝐝𝐞𝐥 𝐧𝐚𝐦𝐞𝐬 𝐨𝐟𝐭𝐞𝐧, 𝐬𝐨 𝐢𝐧𝐬𝐭𝐞𝐚𝐝 𝐨𝐟 𝐡𝐚𝐫𝐝-𝐜𝐨𝐝𝐢𝐧𝐠 𝐨𝐧𝐞 𝐰𝐞 𝐚𝐬𝐤 𝐆𝐨𝐨𝐠𝐥𝐞 𝐰𝐡𝐢𝐜𝐡 𝐦𝐨𝐝𝐞𝐥𝐬 𝐭𝐡𝐢𝐬 𝐤𝐞𝐲
+// 𝐜𝐚𝐧 𝐮𝐬𝐞. 𝐒𝐭𝐚𝐛𝐥𝐞 𝐦𝐨𝐝𝐞𝐥𝐬 𝐚𝐫𝐞 𝐭𝐫𝐢𝐞𝐝 𝐟𝐢𝐫𝐬𝐭 (𝐩𝐫𝐞𝐯𝐢𝐞𝐰 𝐦𝐨𝐝𝐞𝐥𝐬 𝐚𝐫𝐞 𝐭𝐡𝐞 𝐨𝐧𝐞𝐬 𝐭𝐡𝐚𝐭 𝐚𝐫𝐞 𝐨𝐟𝐭𝐞𝐧 "𝐨𝐯𝐞𝐫𝐥𝐨𝐚𝐝𝐞𝐝"), 𝐚𝐧𝐝 𝐢𝐟
+// 𝐨𝐧𝐞 𝐢𝐬 𝐛𝐮𝐬𝐲 𝐭𝐡𝐞 𝐧𝐞𝐱𝐭 𝐨𝐧𝐞 𝐢𝐬 𝐭𝐫𝐢𝐞𝐝. 𝐓𝐨 𝐟𝐨𝐫𝐜𝐞 𝐚 𝐦𝐨𝐝𝐞𝐥 𝐲𝐨𝐮𝐫𝐬𝐞𝐥𝐟, 𝐬𝐞𝐭 𝐆𝐄𝐌𝐈𝐍𝐈_𝐌𝐎𝐃𝐄𝐋 𝐨𝐧 𝐑𝐞𝐧𝐝𝐞𝐫.
+𝐥𝐞𝐭 𝐜𝐚𝐜𝐡𝐞𝐝𝐌𝐨𝐝𝐞𝐥𝐬 = 𝐧𝐮𝐥𝐥;
+𝐥𝐞𝐭 𝐜𝐚𝐜𝐡𝐞𝐝𝐀𝐭 = 𝟎;
 
-async function listGeminiModels(key, force = false) {
-    if (!force && cachedModels && Date.now() - cachedAt < 6 * 3600 * 1000) return cachedModels;
+𝐚𝐬𝐲𝐧𝐜 𝐟𝐮𝐧𝐜𝐭𝐢𝐨𝐧 𝐥𝐢𝐬𝐭𝐆𝐞𝐦𝐢𝐧𝐢𝐌𝐨𝐝𝐞𝐥𝐬(𝐤𝐞𝐲, 𝐟𝐨𝐫𝐜𝐞 = 𝐟𝐚𝐥𝐬𝐞) {
+    𝐢𝐟 (!𝐟𝐨𝐫𝐜𝐞 && 𝐜𝐚𝐜𝐡𝐞𝐝𝐌𝐨𝐝𝐞𝐥𝐬 && 𝐃𝐚𝐭𝐞.𝐧𝐨𝐰() - 𝐜𝐚𝐜𝐡𝐞𝐝𝐀𝐭 < 𝟔 * 𝟑𝟔𝟎𝟎 * 𝟏𝟎𝟎𝟎) 𝐫𝐞𝐭𝐮𝐫𝐧 𝐜𝐚𝐜𝐡𝐞𝐝𝐌𝐨𝐝𝐞𝐥𝐬;
 
-    const r = await axios.get("https://generativelanguage.googleapis.com/v1beta/models", {
-        headers: { "x-goog-api-key": key }, params: { pageSize: 200 }, timeout: 20000
+    𝐜𝐨𝐧𝐬𝐭 𝐫 = 𝐚𝐰𝐚𝐢𝐭 𝐚𝐱𝐢𝐨𝐬.𝐠𝐞𝐭("𝐡𝐭𝐭𝐩𝐬://𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐢𝐯𝐞𝐥𝐚𝐧𝐠𝐮𝐚𝐠𝐞.𝐠𝐨𝐨𝐠𝐥𝐞𝐚𝐩𝐢𝐬.𝐜𝐨𝐦/𝐯𝟏𝐛𝐞𝐭𝐚/𝐦𝐨𝐝𝐞𝐥𝐬", {
+        𝐡𝐞𝐚𝐝𝐞𝐫𝐬: { "𝐱-𝐠𝐨𝐨𝐠-𝐚𝐩𝐢-𝐤𝐞𝐲": 𝐤𝐞𝐲 }, 𝐩𝐚𝐫𝐚𝐦𝐬: { 𝐩𝐚𝐠𝐞𝐒𝐢𝐳𝐞: 𝟐𝟎𝟎 }, 𝐭𝐢𝐦𝐞𝐨𝐮𝐭: 𝟐𝟎𝟎𝟎𝟎
     });
-    const names = (r.data.models || [])
-        .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
-        .map(m => m.name.replace(/^models\//, ""))
-        .filter(n => /^gemini-/.test(n) && !/(image|live|audio|tts|embed|vision|robotics|computer|thinking|exp|deep|learnlm|customtools)/i.test(n));
+    𝐜𝐨𝐧𝐬𝐭 𝐧𝐚𝐦𝐞𝐬 = (𝐫.𝐝𝐚𝐭𝐚.𝐦𝐨𝐝𝐞𝐥𝐬 || [])
+        .𝐟𝐢𝐥𝐭𝐞𝐫(𝐦 => (𝐦.𝐬𝐮𝐩𝐩𝐨𝐫𝐭𝐞𝐝𝐆𝐞𝐧𝐞𝐫𝐚𝐭𝐢𝐨𝐧𝐌𝐞𝐭𝐡𝐨𝐝𝐬 || []).𝐢𝐧𝐜𝐥𝐮𝐝𝐞𝐬("𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐞𝐂𝐨𝐧𝐭𝐞𝐧𝐭"))
+        .𝐦𝐚𝐩(𝐦 => 𝐦.𝐧𝐚𝐦𝐞.𝐫𝐞𝐩𝐥𝐚𝐜𝐞(/^𝐦𝐨𝐝𝐞𝐥𝐬\//, ""))
+        .𝐟𝐢𝐥𝐭𝐞𝐫(𝐧 => /^𝐠𝐞𝐦𝐢𝐧𝐢-/.𝐭𝐞𝐬𝐭(𝐧) && !/(𝐢𝐦𝐚𝐠𝐞|𝐥𝐢𝐯𝐞|𝐚𝐮𝐝𝐢𝐨|𝐭𝐭𝐬|𝐞𝐦𝐛𝐞𝐝|𝐯𝐢𝐬𝐢𝐨𝐧|𝐫𝐨𝐛𝐨𝐭𝐢𝐜𝐬|𝐜𝐨𝐦𝐩𝐮𝐭𝐞𝐫|𝐭𝐡𝐢𝐧𝐤𝐢𝐧𝐠|𝐞𝐱𝐩|𝐝𝐞𝐞𝐩|𝐥𝐞𝐚𝐫𝐧𝐥𝐦|𝐜𝐮𝐬𝐭𝐨𝐦𝐭𝐨𝐨𝐥𝐬)/𝐢.𝐭𝐞𝐬𝐭(𝐧));
 
-    const score = (n) => {
-        const v = parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-        let s = v * 100;
-        if (/flash/.test(n)) s += 30; else if (/pro/.test(n)) s += 10;
-        if (/lite/.test(n)) s -= 8;
-        if (/preview/.test(n)) s -= 150; // previews are tried only after the stable models
-        return s;
+    𝐜𝐨𝐧𝐬𝐭 𝐬𝐜𝐨𝐫𝐞 = (𝐧) => {
+        𝐜𝐨𝐧𝐬𝐭 𝐯 = 𝐩𝐚𝐫𝐬𝐞𝐅𝐥𝐨𝐚𝐭((𝐧.𝐦𝐚𝐭𝐜𝐡(/^𝐠𝐞𝐦𝐢𝐧𝐢-(\𝐝+(?:\.\𝐝+)?)/) || [𝟎, 𝟎])[𝟏]);
+        𝐥𝐞𝐭 𝐬 = 𝐯 * 𝟏𝟎𝟎;
+        𝐢𝐟 (/𝐟𝐥𝐚𝐬𝐡/.𝐭𝐞𝐬𝐭(𝐧)) 𝐬 += 𝟑𝟎; 𝐞𝐥𝐬𝐞 𝐢𝐟 (/𝐩𝐫𝐨/.𝐭𝐞𝐬𝐭(𝐧)) 𝐬 += 𝟏𝟎;
+        𝐢𝐟 (/𝐥𝐢𝐭𝐞/.𝐭𝐞𝐬𝐭(𝐧)) 𝐬 -= 𝟖;
+        𝐢𝐟 (/𝐩𝐫𝐞𝐯𝐢𝐞𝐰/.𝐭𝐞𝐬𝐭(𝐧)) 𝐬 -= 𝟏𝟓𝟎; // 𝐩𝐫𝐞𝐯𝐢𝐞𝐰𝐬 𝐚𝐫𝐞 𝐭𝐫𝐢𝐞𝐝 𝐨𝐧𝐥𝐲 𝐚𝐟𝐭𝐞𝐫 𝐭𝐡𝐞 𝐬𝐭𝐚𝐛𝐥𝐞 𝐦𝐨𝐝𝐞𝐥𝐬
+        𝐫𝐞𝐭𝐮𝐫𝐧 𝐬;
     };
-    names.sort((a, b) => score(b) - score(a));
-    if (!names.length) throw new Error("No Gemini model available for this API key");
-    cachedModels = names;
-    cachedAt = Date.now();
-    console.log(`🤖 Gemini models ranked: ${names.slice(0, 4).join(", ")}`);
-    return names;
+    𝐧𝐚𝐦𝐞𝐬.𝐬𝐨𝐫𝐭((𝐚, 𝐛) => 𝐬𝐜𝐨𝐫𝐞(𝐛) - 𝐬𝐜𝐨𝐫𝐞(𝐚));
+    𝐢𝐟 (!𝐧𝐚𝐦𝐞𝐬.𝐥𝐞𝐧𝐠𝐭𝐡) 𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫("𝐍𝐨 𝐆𝐞𝐦𝐢𝐧𝐢 𝐦𝐨𝐝𝐞𝐥 𝐚𝐯𝐚𝐢𝐥𝐚𝐛𝐥𝐞 𝐟𝐨𝐫 𝐭𝐡𝐢𝐬 𝐀𝐏𝐈 𝐤𝐞𝐲");
+    𝐜𝐚𝐜𝐡𝐞𝐝𝐌𝐨𝐝𝐞𝐥𝐬 = 𝐧𝐚𝐦𝐞𝐬;
+    𝐜𝐚𝐜𝐡𝐞𝐝𝐀𝐭 = 𝐃𝐚𝐭𝐞.𝐧𝐨𝐰();
+    𝐜𝐨𝐧𝐬𝐨𝐥𝐞.𝐥𝐨𝐠(`🤖 𝐆𝐞𝐦𝐢𝐧𝐢 𝐦𝐨𝐝𝐞𝐥𝐬 𝐫𝐚𝐧𝐤𝐞𝐝: ${𝐧𝐚𝐦𝐞𝐬.𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟒).𝐣𝐨𝐢𝐧(", ")}`);
+    𝐫𝐞𝐭𝐮𝐫𝐧 𝐧𝐚𝐦𝐞𝐬;
 }
 
-async function gemini(prompt, { system, history = [] } = {}) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) throw new Error("NO_KEY");
+𝐚𝐬𝐲𝐧𝐜 𝐟𝐮𝐧𝐜𝐭𝐢𝐨𝐧 𝐠𝐞𝐦𝐢𝐧𝐢(𝐩𝐫𝐨𝐦𝐩𝐭, { 𝐬𝐲𝐬𝐭𝐞𝐦, 𝐡𝐢𝐬𝐭𝐨𝐫𝐲 = [] } = {}) {
+    𝐜𝐨𝐧𝐬𝐭 𝐤𝐞𝐲 = 𝐩𝐫𝐨𝐜𝐞𝐬𝐬.𝐞𝐧𝐯.𝐆𝐄𝐌𝐈𝐍𝐈_𝐀𝐏𝐈_𝐊𝐄𝐘;
+    𝐢𝐟 (!𝐤𝐞𝐲) 𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫("𝐍𝐎_𝐊𝐄𝐘");
 
-    const body = {
-        contents: [
-            ...history.map(h => ({ role: h.role, parts: [{ text: h.text }] })),
-            { role: "user", parts: [{ text: prompt }] }
+    𝐜𝐨𝐧𝐬𝐭 𝐛𝐨𝐝𝐲 = {
+        𝐜𝐨𝐧𝐭𝐞𝐧𝐭𝐬: [
+            ...𝐡𝐢𝐬𝐭𝐨𝐫𝐲.𝐦𝐚𝐩(𝐡 => ({ 𝐫𝐨𝐥𝐞: 𝐡.𝐫𝐨𝐥𝐞, 𝐩𝐚𝐫𝐭𝐬: [{ 𝐭𝐞𝐱𝐭: 𝐡.𝐭𝐞𝐱𝐭 }] })),
+            { 𝐫𝐨𝐥𝐞: "𝐮𝐬𝐞𝐫", 𝐩𝐚𝐫𝐭𝐬: [{ 𝐭𝐞𝐱𝐭: 𝐩𝐫𝐨𝐦𝐩𝐭 }] }
         ],
-        generationConfig: { temperature: 0.8, maxOutputTokens: 1200 }
+        𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐢𝐨𝐧𝐂𝐨𝐧𝐟𝐢𝐠: { 𝐭𝐞𝐦𝐩𝐞𝐫𝐚𝐭𝐮𝐫𝐞: 𝟎.𝟖, 𝐦𝐚𝐱𝐎𝐮𝐭𝐩𝐮𝐭𝐓𝐨𝐤𝐞𝐧𝐬: 𝟏𝟐𝟎𝟎 }
     };
-    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    𝐢𝐟 (𝐬𝐲𝐬𝐭𝐞𝐦) 𝐛𝐨𝐝𝐲.𝐬𝐲𝐬𝐭𝐞𝐦𝐈𝐧𝐬𝐭𝐫𝐮𝐜𝐭𝐢𝐨𝐧 = { 𝐩𝐚𝐫𝐭𝐬: [{ 𝐭𝐞𝐱𝐭: 𝐬𝐲𝐬𝐭𝐞𝐦 }] };
+    𝐛𝐨𝐝𝐲.𝐭𝐨𝐨𝐥𝐬 = [{ 𝐠𝐨𝐨𝐠𝐥𝐞_𝐬𝐞𝐚𝐫𝐜𝐡: {} }]; // 𝐥𝐞𝐭𝐬 𝐆𝐞𝐦𝐢𝐧𝐢 𝐬𝐞𝐚𝐫𝐜𝐡 𝐆𝐨𝐨𝐠𝐥𝐞 𝐟𝐨𝐫 𝐜𝐮𝐫𝐫𝐞𝐧𝐭 𝐟𝐚𝐜𝐭𝐬
 
-    let models;
-    try { models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : (await listGeminiModels(key)).slice(0, 4); }
-    catch (e) { throw e; }
+    𝐥𝐞𝐭 𝐦𝐨𝐝𝐞𝐥𝐬;
+    𝐭𝐫𝐲 { 𝐦𝐨𝐝𝐞𝐥𝐬 = 𝐩𝐫𝐨𝐜𝐞𝐬𝐬.𝐞𝐧𝐯.𝐆𝐄𝐌𝐈𝐍𝐈_𝐌𝐎𝐃𝐄𝐋 ? [𝐩𝐫𝐨𝐜𝐞𝐬𝐬.𝐞𝐧𝐯.𝐆𝐄𝐌𝐈𝐍𝐈_𝐌𝐎𝐃𝐄𝐋] : (𝐚𝐰𝐚𝐢𝐭 𝐥𝐢𝐬𝐭𝐆𝐞𝐦𝐢𝐧𝐢𝐌𝐨𝐝𝐞𝐥𝐬(𝐤𝐞𝐲)).𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟒); }
+    𝐜𝐚𝐭𝐜𝐡 (𝐞) { 𝐭𝐡𝐫𝐨𝐰 𝐞; }
 
-    let lastError;
-    for (const model of models) {
-        for (let attempt = 0; attempt < 2; attempt++) {
-            try {
-                const r = await axios.post(
-                    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-                    body, { headers: { "x-goog-api-key": key }, timeout: 35000 }
+    𝐥𝐞𝐭 𝐥𝐚𝐬𝐭𝐄𝐫𝐫𝐨𝐫;
+    𝐟𝐨𝐫 (𝐜𝐨𝐧𝐬𝐭 𝐦𝐨𝐝𝐞𝐥 𝐨𝐟 𝐦𝐨𝐝𝐞𝐥𝐬) {
+        𝐟𝐨𝐫 (𝐥𝐞𝐭 𝐚𝐭𝐭𝐞𝐦𝐩𝐭 = 𝟎; 𝐚𝐭𝐭𝐞𝐦𝐩𝐭 < 𝟐; 𝐚𝐭𝐭𝐞𝐦𝐩𝐭++) {
+            𝐭𝐫𝐲 {
+                𝐜𝐨𝐧𝐬𝐭 𝐫 = 𝐚𝐰𝐚𝐢𝐭 𝐚𝐱𝐢𝐨𝐬.𝐩𝐨𝐬𝐭(
+                    `𝐡𝐭𝐭𝐩𝐬://𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐢𝐯𝐞𝐥𝐚𝐧𝐠𝐮𝐚𝐠𝐞.𝐠𝐨𝐨𝐠𝐥𝐞𝐚𝐩𝐢𝐬.𝐜𝐨𝐦/𝐯𝟏𝐛𝐞𝐭𝐚/𝐦𝐨𝐝𝐞𝐥𝐬/${𝐦𝐨𝐝𝐞𝐥}:𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐞𝐂𝐨𝐧𝐭𝐞𝐧𝐭`,
+                    𝐛𝐨𝐝𝐲, { 𝐡𝐞𝐚𝐝𝐞𝐫𝐬: { "𝐱-𝐠𝐨𝐨𝐠-𝐚𝐩𝐢-𝐤𝐞𝐲": 𝐤𝐞𝐲 }, 𝐭𝐢𝐦𝐞𝐨𝐮𝐭: 𝟑𝟓𝟎𝟎𝟎 }
                 );
-                const text = (r.data?.candidates?.[0]?.content?.parts || []).map(p => p.text).filter(Boolean).join("").trim();
-                if (!text) throw new Error("Gemini returned an empty answer");
-                return { text, source: model };
-            } catch (e) {
-                lastError = e;
-                const status = e.response?.status;
-                if ((status === 503 || status === 429 || status === 500) && attempt === 0) { await sleep(1500); continue; } // busy: one quick retry
-                break; // otherwise move on to the next model
+                𝐜𝐨𝐧𝐬𝐭 𝐭𝐞𝐱𝐭 = (𝐫.𝐝𝐚𝐭𝐚?.𝐜𝐚𝐧𝐝𝐢𝐝𝐚𝐭𝐞𝐬?.[𝟎]?.𝐜𝐨𝐧𝐭𝐞𝐧𝐭?.𝐩𝐚𝐫𝐭𝐬 || []).𝐦𝐚𝐩(𝐩 => 𝐩.𝐭𝐞𝐱𝐭).𝐟𝐢𝐥𝐭𝐞𝐫(𝐁𝐨𝐨𝐥𝐞𝐚𝐧).𝐣𝐨𝐢𝐧("").𝐭𝐫𝐢𝐦();
+                𝐢𝐟 (!𝐭𝐞𝐱𝐭) 𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫("𝐆𝐞𝐦𝐢𝐧𝐢 𝐫𝐞𝐭𝐮𝐫𝐧𝐞𝐝 𝐚𝐧 𝐞𝐦𝐩𝐭𝐲 𝐚𝐧𝐬𝐰𝐞𝐫");
+                𝐫𝐞𝐭𝐮𝐫𝐧 { 𝐭𝐞𝐱𝐭, 𝐬𝐨𝐮𝐫𝐜𝐞: 𝐦𝐨𝐝𝐞𝐥 };
+            } 𝐜𝐚𝐭𝐜𝐡 (𝐞) {
+                𝐥𝐚𝐬𝐭𝐄𝐫𝐫𝐨𝐫 = 𝐞;
+                𝐜𝐨𝐧𝐬𝐭 𝐬𝐭𝐚𝐭𝐮𝐬 = 𝐞.𝐫𝐞𝐬𝐩𝐨𝐧𝐬𝐞?.𝐬𝐭𝐚𝐭𝐮𝐬;
+                𝐢𝐟 ((𝐬𝐭𝐚𝐭𝐮𝐬 === 𝟓𝟎𝟑 || 𝐬𝐭𝐚𝐭𝐮𝐬 === 𝟒𝟐𝟗 || 𝐬𝐭𝐚𝐭𝐮𝐬 === 𝟓𝟎𝟎) && 𝐚𝐭𝐭𝐞𝐦𝐩𝐭 === 𝟎) { 𝐚𝐰𝐚𝐢𝐭 𝐬𝐥𝐞𝐞𝐩(𝟏𝟓𝟎𝟎); 𝐜𝐨𝐧𝐭𝐢𝐧𝐮𝐞; } // 𝐛𝐮𝐬𝐲: 𝐨𝐧𝐞 𝐪𝐮𝐢𝐜𝐤 𝐫𝐞𝐭𝐫𝐲
+                𝐛𝐫𝐞𝐚𝐤; // 𝐨𝐭𝐡𝐞𝐫𝐰𝐢𝐬𝐞 𝐦𝐨𝐯𝐞 𝐨𝐧 𝐭𝐨 𝐭𝐡𝐞 𝐧𝐞𝐱𝐭 𝐦𝐨𝐝𝐞𝐥
             }
         }
     }
-    cachedModels = null; // refresh the list next time
-    throw lastError;
+    𝐜𝐚𝐜𝐡𝐞𝐝𝐌𝐨𝐝𝐞𝐥𝐬 = 𝐧𝐮𝐥𝐥; // 𝐫𝐞𝐟𝐫𝐞𝐬𝐡 𝐭𝐡𝐞 𝐥𝐢𝐬𝐭 𝐧𝐞𝐱𝐭 𝐭𝐢𝐦𝐞
+    𝐭𝐡𝐫𝐨𝐰 𝐥𝐚𝐬𝐭𝐄𝐫𝐫𝐨𝐫;
 }
 
-// ─── Free fallback (no key needed, but slow and rate limited) ───
-async function pollinations(prompt, system) {
-    const short = String(prompt).slice(0, 1500);
-    const r = await axios.get("https://text.pollinations.ai/" + encodeURIComponent(short), {
-        params: { model: "openai", ...(system ? { system: String(system).slice(0, 800) } : {}) },
-        timeout: 50000, responseType: "text", transformResponse: x => x
+// ─── 𝐅𝐫𝐞𝐞 𝐟𝐚𝐥𝐥𝐛𝐚𝐜𝐤 (𝐧𝐨 𝐤𝐞𝐲 𝐧𝐞𝐞𝐝𝐞𝐝, 𝐛𝐮𝐭 𝐬𝐥𝐨𝐰 𝐚𝐧𝐝 𝐫𝐚𝐭𝐞 𝐥𝐢𝐦𝐢𝐭𝐞𝐝) ───
+𝐚𝐬𝐲𝐧𝐜 𝐟𝐮𝐧𝐜𝐭𝐢𝐨𝐧 𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬(𝐩𝐫𝐨𝐦𝐩𝐭, 𝐬𝐲𝐬𝐭𝐞𝐦) {
+    𝐜𝐨𝐧𝐬𝐭 𝐬𝐡𝐨𝐫𝐭 = 𝐒𝐭𝐫𝐢𝐧𝐠(𝐩𝐫𝐨𝐦𝐩𝐭).𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟏𝟓𝟎𝟎);
+    𝐜𝐨𝐧𝐬𝐭 𝐫 = 𝐚𝐰𝐚𝐢𝐭 𝐚𝐱𝐢𝐨𝐬.𝐠𝐞𝐭("𝐡𝐭𝐭𝐩𝐬://𝐭𝐞𝐱𝐭.𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬.𝐚𝐢/" + 𝐞𝐧𝐜𝐨𝐝𝐞𝐔𝐑𝐈𝐂𝐨𝐦𝐩𝐨𝐧𝐞𝐧𝐭(𝐬𝐡𝐨𝐫𝐭), {
+        𝐩𝐚𝐫𝐚𝐦𝐬: { 𝐦𝐨𝐝𝐞𝐥: "𝐨𝐩𝐞𝐧𝐚𝐢", ...(𝐬𝐲𝐬𝐭𝐞𝐦 ? { 𝐬𝐲𝐬𝐭𝐞𝐦: 𝐒𝐭𝐫𝐢𝐧𝐠(𝐬𝐲𝐬𝐭𝐞𝐦).𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟖𝟎𝟎) } : {}) },
+        𝐭𝐢𝐦𝐞𝐨𝐮𝐭: 𝟓𝟎𝟎𝟎𝟎, 𝐫𝐞𝐬𝐩𝐨𝐧𝐬𝐞𝐓𝐲𝐩𝐞: "𝐭𝐞𝐱𝐭", 𝐭𝐫𝐚𝐧𝐬𝐟𝐨𝐫𝐦𝐑𝐞𝐬𝐩𝐨𝐧𝐬𝐞: 𝐱 => 𝐱
     });
-    const text = String(r.data || "").trim();
-    if (!text) throw new Error("Empty answer");
-    return { text, source: "pollinations" };
+    𝐜𝐨𝐧𝐬𝐭 𝐭𝐞𝐱𝐭 = 𝐒𝐭𝐫𝐢𝐧𝐠(𝐫.𝐝𝐚𝐭𝐚 || "").𝐭𝐫𝐢𝐦();
+    𝐢𝐟 (!𝐭𝐞𝐱𝐭) 𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫("𝐄𝐦𝐩𝐭𝐲 𝐚𝐧𝐬𝐰𝐞𝐫");
+    𝐫𝐞𝐭𝐮𝐫𝐧 { 𝐭𝐞𝐱𝐭, 𝐬𝐨𝐮𝐫𝐜𝐞: "𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬" };
 }
 
-// Tries Gemini first, then the free fallback. Throws a friendly error if both fail.
-async function ask(prompt, opts = {}) {
-    let geminiError = null;
-    if (process.env.GEMINI_API_KEY) {
-        try { return await gemini(prompt, opts); }
-        catch (e) { geminiError = e; console.log("⚠️ Gemini failed:", e.response?.status || "", e.response?.data?.error?.message || e.message); }
+// 𝐓𝐫𝐢𝐞𝐬 𝐆𝐞𝐦𝐢𝐧𝐢 𝐟𝐢𝐫𝐬𝐭, 𝐭𝐡𝐞𝐧 𝐭𝐡𝐞 𝐟𝐫𝐞𝐞 𝐟𝐚𝐥𝐥𝐛𝐚𝐜𝐤. 𝐓𝐡𝐫𝐨𝐰𝐬 𝐚 𝐟𝐫𝐢𝐞𝐧𝐝𝐥𝐲 𝐞𝐫𝐫𝐨𝐫 𝐢𝐟 𝐛𝐨𝐭𝐡 𝐟𝐚𝐢𝐥.
+𝐚𝐬𝐲𝐧𝐜 𝐟𝐮𝐧𝐜𝐭𝐢𝐨𝐧 𝐚𝐬𝐤(𝐩𝐫𝐨𝐦𝐩𝐭, 𝐨𝐩𝐭𝐬 = {}) {
+    𝐥𝐞𝐭 𝐠𝐞𝐦𝐢𝐧𝐢𝐄𝐫𝐫𝐨𝐫 = 𝐧𝐮𝐥𝐥;
+    𝐢𝐟 (𝐩𝐫𝐨𝐜𝐞𝐬𝐬.𝐞𝐧𝐯.𝐆𝐄𝐌𝐈𝐍𝐈_𝐀𝐏𝐈_𝐊𝐄𝐘) {
+        𝐭𝐫𝐲 { 𝐫𝐞𝐭𝐮𝐫𝐧 𝐚𝐰𝐚𝐢𝐭 𝐠𝐞𝐦𝐢𝐧𝐢(𝐩𝐫𝐨𝐦𝐩𝐭, 𝐨𝐩𝐭𝐬); }
+        𝐜𝐚𝐭𝐜𝐡 (𝐞) { 𝐠𝐞𝐦𝐢𝐧𝐢𝐄𝐫𝐫𝐨𝐫 = 𝐞; 𝐜𝐨𝐧𝐬𝐨𝐥𝐞.𝐥𝐨𝐠("⚠️ 𝐆𝐞𝐦𝐢𝐧𝐢 𝐟𝐚𝐢𝐥𝐞𝐝:", 𝐞.𝐫𝐞𝐬𝐩𝐨𝐧𝐬𝐞?.𝐬𝐭𝐚𝐭𝐮𝐬 || "", 𝐞.𝐫𝐞𝐬𝐩𝐨𝐧𝐬𝐞?.𝐝𝐚𝐭𝐚?.𝐞𝐫𝐫𝐨𝐫?.𝐦𝐞𝐬𝐬𝐚𝐠𝐞 || 𝐞.𝐦𝐞𝐬𝐬𝐚𝐠𝐞); }
     }
-    try { return await pollinations(prompt, opts.system); }
-    catch (e) {
-        console.log("⚠️ Free AI fallback failed:", e.message);
-        const why = geminiError ? (geminiError.response?.data?.error?.message || geminiError.message) : "GEMINI_API_KEY is not set";
-        throw new Error(`The AI is very busy right now, please try again in a minute. (${String(why).slice(0, 100)})`);
+    𝐭𝐫𝐲 { 𝐫𝐞𝐭𝐮𝐫𝐧 𝐚𝐰𝐚𝐢𝐭 𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬(𝐩𝐫𝐨𝐦𝐩𝐭, 𝐨𝐩𝐭𝐬.𝐬𝐲𝐬𝐭𝐞𝐦); }
+    𝐜𝐚𝐭𝐜𝐡 (𝐞) {
+        𝐜𝐨𝐧𝐬𝐨𝐥𝐞.𝐥𝐨𝐠("⚠️ 𝐅𝐫𝐞𝐞 𝐀𝐈 𝐟𝐚𝐥𝐥𝐛𝐚𝐜𝐤 𝐟𝐚𝐢𝐥𝐞𝐝:", 𝐞.𝐦𝐞𝐬𝐬𝐚𝐠𝐞);
+        𝐜𝐨𝐧𝐬𝐭 𝐰𝐡𝐲 = 𝐠𝐞𝐦𝐢𝐧𝐢𝐄𝐫𝐫𝐨𝐫 ? (𝐠𝐞𝐦𝐢𝐧𝐢𝐄𝐫𝐫𝐨𝐫.𝐫𝐞𝐬𝐩𝐨𝐧𝐬𝐞?.𝐝𝐚𝐭𝐚?.𝐞𝐫𝐫𝐨𝐫?.𝐦𝐞𝐬𝐬𝐚𝐠𝐞 || 𝐠𝐞𝐦𝐢𝐧𝐢𝐄𝐫𝐫𝐨𝐫.𝐦𝐞𝐬𝐬𝐚𝐠𝐞) : "𝐆𝐄𝐌𝐈𝐍𝐈_𝐀𝐏𝐈_𝐊𝐄𝐘 𝐢𝐬 𝐧𝐨𝐭 𝐬𝐞𝐭";
+        𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫(`𝐓𝐡𝐞 𝐀𝐈 𝐢𝐬 𝐯𝐞𝐫𝐲 𝐛𝐮𝐬𝐲 𝐫𝐢𝐠𝐡𝐭 𝐧𝐨𝐰, 𝐩𝐥𝐞𝐚𝐬𝐞 𝐭𝐫𝐲 𝐚𝐠𝐚𝐢𝐧 𝐢𝐧 𝐚 𝐦𝐢𝐧𝐮𝐭𝐞. (${𝐒𝐭𝐫𝐢𝐧𝐠(𝐰𝐡𝐲).𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟏𝟎𝟎)})`);
     }
 }
 
-// ─── Image generation (free, no key) ───
-// The free service is often busy (error 503), so a few attempts are made with different image models.
-async function generateImage(prompt) {
-    let last;
-    for (const model of ["flux", "turbo", ""]) {
-        try {
-            const seed = Math.floor(Math.random() * 1e6);
-            const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(String(prompt).slice(0, 400))}?width=1024&height=1024&nologo=true&seed=${seed}${model ? `&model=${model}` : ""}`;
-            const buf = await getBuffer(url, { timeout: 70000 });
-            if (buf.length > 2000) return buf;
-            throw new Error("empty image");
-        } catch (e) { last = e; await sleep(2500); }
+// ─── 𝐈𝐦𝐚𝐠𝐞 𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐢𝐨𝐧 (𝐟𝐫𝐞𝐞, 𝐧𝐨 𝐤𝐞𝐲) ───
+// 𝐓𝐡𝐞 𝐟𝐫𝐞𝐞 𝐬𝐞𝐫𝐯𝐢𝐜𝐞 𝐢𝐬 𝐨𝐟𝐭𝐞𝐧 𝐛𝐮𝐬𝐲 (𝐞𝐫𝐫𝐨𝐫 𝟓𝟎𝟑), 𝐬𝐨 𝐚 𝐟𝐞𝐰 𝐚𝐭𝐭𝐞𝐦𝐩𝐭𝐬 𝐚𝐫𝐞 𝐦𝐚𝐝𝐞 𝐰𝐢𝐭𝐡 𝐝𝐢𝐟𝐟𝐞𝐫𝐞𝐧𝐭 𝐢𝐦𝐚𝐠𝐞 𝐦𝐨𝐝𝐞𝐥𝐬.
+𝐚𝐬𝐲𝐧𝐜 𝐟𝐮𝐧𝐜𝐭𝐢𝐨𝐧 𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐞𝐈𝐦𝐚𝐠𝐞(𝐩𝐫𝐨𝐦𝐩𝐭) {
+    𝐥𝐞𝐭 𝐥𝐚𝐬𝐭;
+    𝐟𝐨𝐫 (𝐜𝐨𝐧𝐬𝐭 𝐦𝐨𝐝𝐞𝐥 𝐨𝐟 ["𝐟𝐥𝐮𝐱", "𝐭𝐮𝐫𝐛𝐨", ""]) {
+        𝐭𝐫𝐲 {
+            𝐜𝐨𝐧𝐬𝐭 𝐬𝐞𝐞𝐝 = 𝐌𝐚𝐭𝐡.𝐟𝐥𝐨𝐨𝐫(𝐌𝐚𝐭𝐡.𝐫𝐚𝐧𝐝𝐨𝐦() * 𝟏𝐞𝟔);
+            𝐜𝐨𝐧𝐬𝐭 𝐮𝐫𝐥 = `𝐡𝐭𝐭𝐩𝐬://𝐢𝐦𝐚𝐠𝐞.𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬.𝐚𝐢/𝐩𝐫𝐨𝐦𝐩𝐭/${𝐞𝐧𝐜𝐨𝐝𝐞𝐔𝐑𝐈𝐂𝐨𝐦𝐩𝐨𝐧𝐞𝐧𝐭(𝐒𝐭𝐫𝐢𝐧𝐠(𝐩𝐫𝐨𝐦𝐩𝐭).𝐬𝐥𝐢𝐜𝐞(𝟎, 𝟒𝟎𝟎))}?𝐰𝐢𝐝𝐭𝐡=𝟏𝟎𝟐𝟒&𝐡𝐞𝐢𝐠𝐡𝐭=𝟏𝟎𝟐𝟒&𝐧𝐨𝐥𝐨𝐠𝐨=𝐭𝐫𝐮𝐞&𝐬𝐞𝐞𝐝=${𝐬𝐞𝐞𝐝}${𝐦𝐨𝐝𝐞𝐥 ? `&𝐦𝐨𝐝𝐞𝐥=${𝐦𝐨𝐝𝐞𝐥}` : ""}`;
+            𝐜𝐨𝐧𝐬𝐭 𝐛𝐮𝐟 = 𝐚𝐰𝐚𝐢𝐭 𝐠𝐞𝐭𝐁𝐮𝐟𝐟𝐞𝐫(𝐮𝐫𝐥, { 𝐭𝐢𝐦𝐞𝐨𝐮𝐭: 𝟕𝟎𝟎𝟎𝟎 });
+            𝐢𝐟 (𝐛𝐮𝐟.𝐥𝐞𝐧𝐠𝐭𝐡 > 𝟐𝟎𝟎𝟎) 𝐫𝐞𝐭𝐮𝐫𝐧 𝐛𝐮𝐟;
+            𝐭𝐡𝐫𝐨𝐰 𝐧𝐞𝐰 𝐄𝐫𝐫𝐨𝐫("𝐞𝐦𝐩𝐭𝐲 𝐢𝐦𝐚𝐠𝐞");
+        } 𝐜𝐚𝐭𝐜𝐡 (𝐞) { 𝐥𝐚𝐬𝐭 = 𝐞; 𝐚𝐰𝐚𝐢𝐭 𝐬𝐥𝐞𝐞𝐩(𝟐𝟓𝟎𝟎); }
     }
-    throw last;
+    𝐭𝐡𝐫𝐨𝐰 𝐥𝐚𝐬𝐭;
 }
 
-module.exports = { ask, gemini, pollinations, generateImage };
+𝐦𝐨𝐝𝐮𝐥𝐞.𝐞𝐱𝐩𝐨𝐫𝐭𝐬 = { 𝐚𝐬𝐤, 𝐠𝐞𝐦𝐢𝐧𝐢, 𝐩𝐨𝐥𝐥𝐢𝐧𝐚𝐭𝐢𝐨𝐧𝐬, 𝐠𝐞𝐧𝐞𝐫𝐚𝐭𝐞𝐈𝐦𝐚𝐠𝐞 };
