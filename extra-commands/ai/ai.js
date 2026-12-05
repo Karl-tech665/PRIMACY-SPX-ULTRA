@@ -1,6 +1,15 @@
 /**
- * AI Commands — powered by ravenn.site (Keith APIs)
- * All commands in a single array export.
+ * AI Commands
+ *
+ * Every command first tries the Keith API. If that service is down or a route no longer exists
+ * (404, timeout, ...), the command automatically switches to a backup so followers still get a result:
+ *   text / lyrics / code ... the bot's own AI (utils/ai.js: Gemini, then a free fallback)
+ *   .generate / .magicstudio  free image AI
+ *   .vision ................  Gemini (needs GEMINI_API_KEY), then a free vision AI
+ *   .whisper ...............  Groq (needs GROQ_API_KEY, optional), then Gemini
+ *   .tts ...................  Google Translate voice (no key)
+ *   .removebg / .imageedit ..  Gemini image model (needs GEMINI_API_KEY), then a free image-edit AI
+ *   .imagehd ...............  built-in upscaler/sharpener (always works, no key)
  */
 
 const axios = require('axios');
@@ -8,6 +17,17 @@ const FormData = require('form-data');
 const {
   downloadMediaMessage
 } = require('@whiskeysockets/baileys');
+const {
+  ask,
+  askMedia,
+  generateImage,
+  editImageGemini,
+  editImagePollinations
+} = require('../../utils/ai');
+
+const BASE = 'https://apiskeith2-production-ec66.up.railway.app';
+const SYSTEM = 'You are a helpful assistant replying inside WhatsApp. Keep answers clear and reasonably short. Use *bold* for emphasis, not markdown headings.';
+const BUSY = 'All AI services are busy right now. Please try again in a minute.';
 
 // ── Shared send helpers ───────────────────────────────────────────────────────
 
@@ -44,18 +64,18 @@ function cleanResult(result) {
   return String(result);
 }
 
-// ── ravenn.site API helpers ───────────────────────────────────────────────────
+// ── Keith API helpers ─────────────────────────────────────────────────────────
 
 /**
- * Call a ravenn.site JSON endpoint (full URL). Returns `data.result`.
+ * Call a Keith JSON endpoint (full URL). Returns `data.result`.
  * Throws if status is false or result is a nested error object.
  */
-async function ravenn(url, params = {}) {
+async function ravenn(url, params = {}, timeout = 60000) {
   const {
     data
   } = await axios.get(url, {
     params,
-    timeout: 60000
+    timeout
   });
   if (!data.status) throw new Error(data.error || 'Service temporarily unavailable');
   // Some endpoints wrap a nested error inside result
@@ -66,7 +86,7 @@ async function ravenn(url, params = {}) {
 }
 
 /**
- * Call a ravenn.site endpoint that returns raw binary (e.g. JPEG). Takes a full URL.
+ * Call a Keith endpoint that returns raw binary (e.g. JPEG). Takes a full URL.
  * Returns a Buffer. Detects accidental JSON error envelopes and throws them.
  */
 async function ravennBinary(url, params = {}) {
@@ -92,6 +112,86 @@ async function ravennBinary(url, params = {}) {
 }
 
 /**
+ * Get a text answer: try the Keith API first (when apiUrl is given), and if it fails
+ * for any reason use the bot's own AI instead.
+ */
+async function answer(apiUrl, params, prompt, format = cleanResult) {
+  if (apiUrl) {
+    try {
+      const result = await ravenn(apiUrl, params, 25000);
+      const text = String(format(result) || '').trim();
+      if (text) return text;
+      throw new Error('Empty answer');
+    } catch (err) {
+      console.error('[ai] Keith API failed, using built-in AI:', err.message);
+    }
+  }
+  const r = await ask(prompt, {
+    system: SYSTEM
+  });
+  return cleanResult(r.text);
+}
+
+/**
+ * Run backups one after another and return the first one that works.
+ * steps = [[name, async () => result], ...]  (a step that returns nothing counts as failed)
+ */
+async function firstWorking(label, steps) {
+  for (const [name, fn] of steps) {
+    try {
+      const result = await fn();
+      if (result) return result;
+      throw new Error('empty result');
+    } catch (err) {
+      if (err.message !== 'NO_KEY') console.error(`[${label}] ${name} failed:`, err.response?.data?.error?.message || err.message);
+    }
+  }
+  throw new Error(BUSY);
+}
+
+/**
+ * Build a text command from a short definition.
+ *   path    Keith API route (leave out to use the built-in AI only)
+ *   run     (input) => ({ params, prompt })  — API parameters and the prompt used by the backup
+ *   format  turns the raw API result into text (default: cleanResult)
+ *   clean   final text clean-up
+ */
+function chat(def) {
+  const apiUrl = def.path ? BASE + def.path : undefined;
+  return {
+    name: def.name,
+    aliases: def.aliases,
+    category: 'ai',
+    description: def.description,
+    usage: def.usage || `.${def.name} <question>`,
+    apiUrl,
+    async execute(sock, msg, args, extra) {
+      const input = args.join(' ').trim();
+      if (!input) return extra.reply(def.help || `❌ ${def.ask || 'Please provide a question'}\n\nExample: ${def.example}`);
+      await react(sock, msg, def.react || def.emoji);
+      try {
+        const job = def.run ? def.run(input) : {
+          params: {
+            q: input
+          },
+          prompt: input
+        };
+        let text = await answer(apiUrl, job.params, job.prompt, def.format);
+        if (def.clean) text = def.clean(text);
+        await send(sock, msg, `${def.emoji} *${def.title}*\n\n${text}`);
+        await react(sock, msg, '✅');
+      } catch (err) {
+        console.error(`[${def.name}]`, err.message);
+        await react(sock, msg, '❌');
+        extra.reply(`❌ ${def.label || def.title} error: ${err.message}`);
+      }
+    }
+  };
+}
+
+// ── Picture / audio helpers ───────────────────────────────────────────────────
+
+/**
  * Upload a file buffer to uguu.se and return its public URL.
  * Uguu accepts multipart uploads under the `files[]` field and returns a
  * JSON response — normally { success, files: [{ url, ... }] }, but some
@@ -115,26 +215,30 @@ async function uploadToUguu(buffer, filename = 'image.jpg', contentType = 'image
   return url;
 }
 
-/**
- * Resolve an image URL from:
- *   1. args[0] if it starts with http
- *   2. Quoted image message (downloads + uploads to Uguu)
- * Returns { url, remainingArgs } where remainingArgs strips the URL arg if used.
- */
-async function resolveImageUrl(sock, msg, args) {
-  if (args[0] && /^https?:\/\//i.test(args[0])) {
-    return {
-      url: args[0],
-      remainingArgs: args.slice(1)
-    };
-  }
-  const ctx = msg.message?.extendedTextMessage?.contextInfo;
-  const quotedMsg = ctx?.quotedMessage;
-  const imageMsg = quotedMsg?.imageMessage || quotedMsg?.stickerMessage;
-  if (!imageMsg) return {
-    url: null,
-    remainingArgs: args
+async function downloadUrl(url) {
+  const resp = await axios.get(url, {
+    responseType: 'arraybuffer',
+    timeout: 30000,
+    maxContentLength: 20 * 1024 * 1024,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; PRIMACY_SPX/2.1)'
+    }
+  });
+  return {
+    buffer: Buffer.from(resp.data),
+    contentType: String(resp.headers?.['content-type'] || '').split(';')[0].trim()
   };
+}
+
+function sniffImageMime(buf) {
+  if (buf[0] === 0xFF && buf[1] === 0xD8) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png';
+  if (buf[0] === 0x47 && buf[1] === 0x49) return 'image/gif';
+  if (buf.length > 11 && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return 'image/jpeg';
+}
+
+async function downloadQuoted(sock, msg, ctx, quotedMsg) {
   const target = {
     key: {
       remoteJid: msg.key.remoteJid,
@@ -143,742 +247,456 @@ async function resolveImageUrl(sock, msg, args) {
     },
     message: quotedMsg
   };
-  const buffer = await downloadMediaMessage(target, 'buffer', {}, {
+  return downloadMediaMessage(target, 'buffer', {}, {
     logger: undefined,
     reuploadRequest: sock.updateMediaMessage
   });
+}
+
+/**
+ * Find the picture the user means: an http link in args[0], or the image/sticker they replied to.
+ * Returns null when there is none, otherwise
+ *   { buffer, mimeType, getUrl(), remainingArgs }
+ * getUrl() gives a public link to the picture (uploads it once, only when needed).
+ */
+async function loadImage(sock, msg, args) {
+  if (args[0] && /^https?:\/\//i.test(args[0])) {
+    const {
+      buffer
+    } = await downloadUrl(args[0]);
+    return {
+      buffer,
+      mimeType: sniffImageMime(buffer),
+      getUrl: async () => args[0],
+      remainingArgs: args.slice(1)
+    };
+  }
+  const ctx = msg.message?.extendedTextMessage?.contextInfo;
+  const quotedMsg = ctx?.quotedMessage;
+  if (!(quotedMsg?.imageMessage || quotedMsg?.stickerMessage)) return null;
+  const buffer = await downloadQuoted(sock, msg, ctx, quotedMsg);
   if (!buffer || !buffer.length) throw new Error('Could not download image from the replied message');
-  const url = await uploadToUguu(buffer);
+  let uploaded = null;
   return {
-    url,
+    buffer,
+    mimeType: sniffImageMime(buffer),
+    getUrl: async () => uploaded || (uploaded = await uploadToUguu(buffer)),
     remainingArgs: args
   };
 }
 
 /**
- * Resolve an audio URL from:
- *   1. args[0] if it starts with http
- *   2. Quoted audio/voice-note message (downloads + uploads to Uguu)
- * Returns { url, remainingArgs } where remainingArgs strips the URL arg if used.
+ * Same as loadImage, for a voice note / audio file.
  */
-async function resolveAudioUrl(sock, msg, args) {
+async function loadAudio(sock, msg, args) {
   if (args[0] && /^https?:\/\//i.test(args[0])) {
+    const {
+      buffer,
+      contentType
+    } = await downloadUrl(args[0]);
     return {
-      url: args[0],
-      remainingArgs: args.slice(1)
+      buffer,
+      mimeType: contentType.startsWith('audio/') ? contentType : 'audio/mpeg',
+      getUrl: async () => args[0]
     };
   }
   const ctx = msg.message?.extendedTextMessage?.contextInfo;
   const quotedMsg = ctx?.quotedMessage;
   const audioMsg = quotedMsg?.audioMessage;
-  if (!audioMsg) return {
-    url: null,
-    remainingArgs: args
-  };
-  const target = {
-    key: {
-      remoteJid: msg.key.remoteJid,
-      id: ctx.stanzaId,
-      participant: ctx.participant
-    },
-    message: quotedMsg
-  };
-  const buffer = await downloadMediaMessage(target, 'buffer', {}, {
-    logger: undefined,
-    reuploadRequest: sock.updateMediaMessage
-  });
+  if (!audioMsg) return null;
+  const buffer = await downloadQuoted(sock, msg, ctx, quotedMsg);
   if (!buffer || !buffer.length) throw new Error('Could not download audio from the replied message');
-  const mimetype = audioMsg.mimetype || 'audio/ogg';
-  const ext = mimetype.includes('mpeg') ? 'mp3' : mimetype.includes('mp4') ? 'm4a' : 'ogg';
-  const url = await uploadToUguu(buffer, `audio.${ext}`, mimetype);
+  const mimeType = String(audioMsg.mimetype || 'audio/ogg').split(';')[0].trim();
+  const ext = mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : 'ogg';
+  let uploaded = null;
   return {
-    url,
-    remainingArgs: args
+    buffer,
+    mimeType,
+    getUrl: async () => uploaded || (uploaded = await uploadToUguu(buffer, `audio.${ext}`, mimeType))
   };
+}
+
+/**
+ * Ask the Flux endpoint for an image. Returns { url } or { buffer }.
+ */
+async function fluxImage(apiUrl, prompt) {
+  const resp = await axios.get(apiUrl, {
+    params: {
+      q: prompt
+    },
+    responseType: 'arraybuffer',
+    timeout: 60000
+  });
+  const raw = Buffer.from(resp.data);
+  let json = null;
+  try {
+    json = JSON.parse(raw.toString('utf8'));
+  } catch (_) {}
+  if (json) {
+    if (json.status === false) throw new Error(json.error || 'Flux service returned an error');
+    if (typeof json.result === 'string') return {
+      url: json.result
+    };
+    throw new Error('No image returned by the service');
+  }
+  if (raw.length < 100) throw new Error('Response too small to be a valid image');
+  return {
+    buffer: raw
+  };
+}
+
+// Send a result that is either { url } or { buffer }
+const sendImage = (sock, extra, msg, img, caption) => sock.sendMessage(extra.from, {
+  image: img.url ? {
+    url: img.url
+  } : img.buffer,
+  caption
+}, {
+  quoted: msg
+});
+
+// Keith image-processing endpoints answer with a link (string, array or { url })
+const urlFrom = result => typeof result === 'string' ? result : Array.isArray(result) ? result[0] : result?.url || null;
+
+// ── Backups ───────────────────────────────────────────────────────────────────
+
+// Free vision AI (no key). Sends the picture inline.
+async function visionFree(buffer, mimeType, question) {
+  const {
+    data
+  } = await axios.post('https://text.pollinations.ai/openai', {
+    model: 'openai',
+    max_tokens: 800,
+    messages: [{
+      role: 'user',
+      content: [{
+        type: 'text',
+        text: question
+      }, {
+        type: 'image_url',
+        image_url: {
+          url: `data:${mimeType};base64,${buffer.toString('base64')}`
+        }
+      }]
+    }]
+  }, {
+    timeout: 60000
+  });
+  return String(data?.choices?.[0]?.message?.content || '').trim();
+}
+
+// Groq Whisper (needs GROQ_API_KEY)
+async function groqTranscribe(buffer, mimeType) {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new Error('NO_KEY');
+  const ext = mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : mimeType.includes('wav') ? 'wav' : 'ogg';
+  const form = new FormData();
+  form.append('file', buffer, {
+    filename: `audio.${ext}`,
+    contentType: mimeType
+  });
+  form.append('model', 'whisper-large-v3');
+  form.append('response_format', 'json');
+  const {
+    data
+  } = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', form, {
+    headers: {
+      ...form.getHeaders(),
+      Authorization: `Bearer ${key}`
+    },
+    timeout: 60000
+  });
+  return String(data?.text || '').trim();
+}
+
+// Google Translate voice (no key). Short text only, so long text is cut into pieces.
+const LANG_CODES = new Set(['af', 'sq', 'am', 'ar', 'hy', 'az', 'eu', 'be', 'bn', 'bs', 'bg', 'ca', 'zh', 'hr', 'cs', 'da', 'nl', 'en', 'eo', 'et', 'fi', 'fr', 'gl', 'ka', 'de', 'el', 'gu', 'ha', 'hi', 'hu', 'is', 'ig', 'id', 'it', 'ja', 'kn', 'kk', 'km', 'rw', 'ko', 'ku', 'ky', 'lo', 'la', 'lv', 'lt', 'mk', 'mg', 'ms', 'ml', 'mt', 'mi', 'mr', 'mn', 'my', 'ne', 'no', 'ny', 'ps', 'fa', 'pl', 'pt', 'pa', 'ro', 'ru', 'sn', 'sd', 'si', 'sk', 'sl', 'so', 'es', 'su', 'sw', 'sv', 'tl', 'tg', 'ta', 'te', 'th', 'tr', 'uk', 'ur', 'uz', 'vi', 'cy', 'xh', 'yo', 'zu']);
+
+function splitForTts(text, max = 180) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const parts = [];
+  let line = '';
+  for (const w of words) {
+    if ((line + ' ' + w).trim().length > max) {
+      if (line) parts.push(line);
+      line = w.slice(0, max);
+    } else {
+      line = (line + ' ' + w).trim();
+    }
+  }
+  if (line) parts.push(line);
+  return parts;
+}
+async function googleTts(text, lang = 'en') {
+  const chunks = splitForTts(text).slice(0, 4);
+  const buffers = [];
+  for (const chunk of chunks) {
+    const resp = await axios.get(`https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=${lang}&client=tw-ob`, {
+      responseType: 'arraybuffer',
+      timeout: 30000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Referer': 'https://translate.google.com/'
+      }
+    });
+    const buf = Buffer.from(resp.data);
+    if (buf.length < 100) throw new Error('Empty audio returned from the voice service');
+    buffers.push(buf);
+  }
+  return Buffer.concat(buffers);
+}
+
+// Built-in upscaler: 2x bigger (up to 4096px), a little sharper and more colourful. Needs no key and no internet.
+async function localEnhance(buffer) {
+  const sharp = require('sharp');
+  const meta = await sharp(buffer, {
+    failOn: 'none'
+  }).metadata();
+  const longest = Math.max(meta.width || 1, meta.height || 1);
+  const scale = Math.max(1, Math.min(2, 4096 / longest));
+  const width = Math.round((meta.width || 1) * scale);
+  return sharp(buffer, {
+    failOn: 'none'
+  }).rotate().resize({
+    width,
+    kernel: 'lanczos3'
+  }).modulate({
+    saturation: 1.08
+  }).sharpen({
+    sigma: 1.1
+  }).jpeg({
+    quality: 95
+  }).toBuffer();
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 module.exports = [
 // ═══════════════════════════════════════════════════════════════════════════
-// CHAT AI — text in, text out
+// CHAT AI — text in, text out (Keith API, with built-in AI backup)
 // ═══════════════════════════════════════════════════════════════════════════
 
-{
-  name: 'ai',
-  aliases: ['keithai', 'supremeai'],
-  category: 'ai',
-  description: 'Ask Keith AI (custom model) a question',
-  usage: '.ai <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/keithai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .ai How does the internet work?');
-    await react(sock, msg, '⚡');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `⚡ *Keith AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[keithai]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Keith AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'chatgpt',
-  aliases: ['gpt', 'gpt2', 'gptai'],
-  category: 'ai',
-  description: 'Ask GPT AI a question',
-  usage: '.chatgpt <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/gpt',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .chatgpt What is JavaScript?');
-    await react(sock, msg, '🤖');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🤖 *ChatGPT*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[chatgpt]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ ChatGPT error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'gpt4o',
-  aliases: ['gpt4', 'chatgpt4', 'gpt4nano', 'gpt41nano'],
-  category: 'ai',
-  description: 'Ask GPT-4 a question',
-  usage: '.gpt4o <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/chatgpt4',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .gpt4o How does a black hole form?');
-    await react(sock, msg, '🤖');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🤖 *GPT-4*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[gpt4o]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ GPT-4 error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'claude',
-  aliases: ['claudeai'],
-  category: 'ai',
-  description: 'Ask Claude AI a question',
-  usage: '.claude <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/claudeai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .claude Explain recursion');
-    await react(sock, msg, '🧠');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🧠 *Claude AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[claude]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Claude AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'gemini',
-  aliases: ['geminai'],
-  category: 'ai',
-  description: 'Ask Google Gemini a question',
-  usage: '.gemini <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/gemini',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .gemini Explain quantum physics');
-    await react(sock, msg, '♊');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `♊ *Google Gemini*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[gemini]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Gemini error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'mistral',
-  aliases: ['mistralai'],
-  category: 'ai',
-  description: 'Ask Mistral AI a question',
-  usage: '.mistral <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/mistral',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .mistral What is machine learning?');
-    await react(sock, msg, '🔍');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🔍 *Mistral AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[mistral]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Mistral AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'copilot',
-  aliases: ['microsoftai'],
-  category: 'ai',
-  description: 'Ask Microsoft Copilot a question',
-  usage: '.copilot <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/copilot',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .copilot How are you?');
-    await react(sock, msg, '🪟');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🪟 *Microsoft Copilot*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[copilot]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Copilot error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'metaai',
-  aliases: ['meta', 'metalai'],
-  category: 'ai',
-  description: 'Ask Meta AI a question',
-  usage: '.metaai <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/metai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .metaai Hello, how are you?');
-    await react(sock, msg, '💭');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `💭 *Meta AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[metaai]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Meta AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'aiLlama',
-  aliases: ['llamaai', 'ilama', 'llama3'],
-  category: 'ai',
-  description: 'Ask Llama AI a question',
-  usage: '.llama <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/ilama',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .llama What is deep learning?');
-    await react(sock, msg, '🦙');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🦙 *Llama AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[llama]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Llama AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'blackbox',
-  aliases: ['bb', 'blackboxai'],
-  category: 'ai',
-  description: 'Ask Blackbox AI a question',
-  usage: '.blackbox <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/blackbox',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .blackbox Explain recursion');
-    await react(sock, msg, '📦');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `📦 *Blackbox AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[blackbox]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Blackbox AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'bard',
-  aliases: ['googlebard'],
-  category: 'ai',
-  description: 'Ask Google Bard a question',
-  usage: '.bard <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/bard',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .bard Explain black holes');
-    await react(sock, msg, '✨');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `✨ *Google Bard*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[bard]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Bard error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'perplexity',
-  aliases: ['perplexai'],
-  category: 'ai',
-  description: 'Ask Perplexity AI a question',
-  usage: '.perplexity <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/perplexity',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .perplexity What is quantum computing?');
-    await react(sock, msg, '🔎');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🔎 *Perplexity AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[perplexity]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Perplexity AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'venice',
-  aliases: ['vai', 'veniceai'],
-  category: 'ai',
-  description: 'Ask Venice AI a question',
-  usage: '.venice <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/venice',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .venice What is life?');
-    await react(sock, msg, '🌊');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🌊 *Venice AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[venice]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Venice AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'o3',
-  aliases: ['o3ai', 'openai03'],
-  category: 'ai',
-  description: 'Ask O3 AI a question',
-  usage: '.o3 <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/o3',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .o3 What is consciousness?');
-    await react(sock, msg, '🔵');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🔵 *O3 AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[o3]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ O3 AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'grok',
-  aliases: ['grokai', 'xai'],
-  category: 'ai',
-  description: 'Ask Grok AI a question',
-  usage: '.grok <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/grok',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .grok Explain dark matter');
-    await react(sock, msg, '🚀');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🚀 *Grok AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[grok]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Grok AI error: ${err.message}`);
-    }
-  }
-}, {
+chat({ name: 'ai', aliases: ['keithai', 'supremeai'], description: 'Ask Keith AI (custom model) a question', path: '/keithai', emoji: '⚡', title: 'Keith AI', example: '.ai How does the internet work?' }),
+chat({ name: 'chatgpt', aliases: ['gpt', 'gpt2', 'gptai'], description: 'Ask GPT AI a question', path: '/ai/gpt', emoji: '🤖', title: 'ChatGPT', example: '.chatgpt What is JavaScript?' }),
+chat({ name: 'gpt4o', aliases: ['gpt4', 'chatgpt4', 'gpt4nano', 'gpt41nano'], description: 'Ask GPT-4 a question', path: '/ai/chatgpt4', emoji: '🤖', title: 'GPT-4', example: '.gpt4o How does a black hole form?' }),
+chat({ name: 'claude', aliases: ['claudeai'], description: 'Ask Claude AI a question', path: '/ai/claudeai', emoji: '🧠', title: 'Claude AI', example: '.claude Explain recursion' }),
+chat({ name: 'gemini', aliases: ['geminai'], description: 'Ask Google Gemini a question', path: '/ai/gemini', emoji: '♊', title: 'Google Gemini', label: 'Gemini', example: '.gemini Explain quantum physics' }),
+chat({ name: 'mistral', aliases: ['mistralai'], description: 'Ask Mistral AI a question', path: '/ai/mistral', emoji: '🔍', title: 'Mistral AI', example: '.mistral What is machine learning?' }),
+chat({ name: 'copilot', aliases: ['microsoftai'], description: 'Ask Microsoft Copilot a question', path: '/ai/copilot', emoji: '🪟', title: 'Microsoft Copilot', label: 'Copilot', example: '.copilot How are you?' }),
+chat({ name: 'metaai', aliases: ['meta', 'metalai'], description: 'Ask Meta AI a question', path: '/ai/metai', emoji: '💭', title: 'Meta AI', example: '.metaai Hello, how are you?' }),
+chat({ name: 'aiLlama', aliases: ['llamaai', 'ilama', 'llama3'], description: 'Ask Llama AI a question', usage: '.llama <question>', path: '/ai/ilama', emoji: '🦙', title: 'Llama AI', example: '.llama What is deep learning?' }),
+chat({ name: 'blackbox', aliases: ['bb', 'blackboxai'], description: 'Ask Blackbox AI a question', path: '/ai/blackbox', emoji: '📦', title: 'Blackbox AI', example: '.blackbox Explain recursion' }),
+chat({ name: 'bard', aliases: ['googlebard'], description: 'Ask Google Bard a question', path: '/ai/bard', emoji: '✨', title: 'Google Bard', label: 'Bard', example: '.bard Explain black holes' }),
+chat({ name: 'perplexity', aliases: ['perplexai'], description: 'Ask Perplexity AI a question', path: '/ai/perplexity', emoji: '🔎', title: 'Perplexity AI', example: '.perplexity What is quantum computing?' }),
+chat({ name: 'venice', aliases: ['vai', 'veniceai'], description: 'Ask Venice AI a question', path: '/ai/venice', emoji: '🌊', title: 'Venice AI', example: '.venice What is life?' }),
+chat({ name: 'o3', aliases: ['o3ai', 'openai03'], description: 'Ask O3 AI a question', path: '/ai/o3', emoji: '🔵', title: 'O3 AI', example: '.o3 What is consciousness?' }),
+chat({ name: 'grok', aliases: ['grokai', 'xai'], description: 'Ask Grok AI a question', path: '/ai/grok', emoji: '🚀', title: 'Grok AI', example: '.grok Explain dark matter' }),
+chat({
   name: 'deepseek',
   aliases: ['deepseekr1', 'think'],
-  category: 'ai',
   description: 'Ask Deepseek R1 (reasoning model) a question',
-  usage: '.deepseek <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/deepseek',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .deepseek Analyze the trolley problem');
-    await react(sock, msg, '🧠');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      // Strip <think>...</think> reasoning chain for cleaner output
-      const clean = cleanResult(result).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-      await send(sock, msg, `🧠 *Deepseek R1*\n\n${clean}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[deepseek]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Deepseek R1 error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'deepseekv3',
-  aliases: ['dsv3'],
-  category: 'ai',
-  description: 'Ask Deepseek V3 a question',
-  usage: '.deepseekv3 <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/deepseekV3',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .deepseekv3 Write a poem about rain');
-    await react(sock, msg, '💙');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `💙 *Deepseek V3*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[deepseekv3]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Deepseek V3 error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'qwen',
-  aliases: ['qwenai', 'qwena'],
-  category: 'ai',
-  description: 'Ask Qwen AI a question',
-  usage: '.qwen <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/qwenai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .qwen What is Alibaba?');
-    await react(sock, msg, '🟣');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🟣 *Qwen AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[qwen]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Qwen AI error: ${err.message}`);
-    }
-  }
-}, {
-  name: 'wormgpt',
-  aliases: ['wgpt', 'darkgpt'],
-  category: 'ai',
-  description: 'Ask the AI a question',
-  usage: '.wormgpt <question>',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a question\n\nExample: .wormgpt hi');
-    await react(sock, msg, '😈');
-    try {
-      const { ask } = require('../../utils/ai');
-      const r = await ask(query, {
-        system: 'You are a helpful assistant replying inside WhatsApp. Keep answers clear and reasonably short.'
-      });
-      await send(sock, msg, `🤖 *AI*\n\n${cleanResult(r.text)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[wormgpt]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ AI error: ${err.message}`);
-    }
-  }
-},
-
+  path: '/ai/deepseek',
+  emoji: '🧠',
+  title: 'Deepseek R1',
+  example: '.deepseek Analyze the trolley problem',
+  // Strip <think>...</think> reasoning chain for cleaner output
+  clean: text => text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+}),
+chat({ name: 'deepseekv3', aliases: ['dsv3'], description: 'Ask Deepseek V3 a question', path: '/ai/deepseekV3', emoji: '💙', title: 'Deepseek V3', example: '.deepseekv3 Write a poem about rain' }),
+chat({ name: 'qwen', aliases: ['qwenai', 'qwena'], description: 'Ask Qwen AI a question', path: '/ai/qwenai', emoji: '🟣', title: 'Qwen AI', example: '.qwen What is Alibaba?' }),
+// The old WormGPT server route is gone, so this command uses the built-in AI only.
+chat({ name: 'wormgpt', aliases: ['wgpt', 'darkgpt'], description: 'Ask the AI a question', react: '😈', emoji: '🤖', title: 'AI', example: '.wormgpt hi' }),
 // ═══════════════════════════════════════════════════════════════════════════
 // SEARCH / WEB AI
 // ═══════════════════════════════════════════════════════════════════════════
 
-{
+chat({
   name: 'searchai',
   aliases: ['compound', 'websearch', 'ainews', 'news'],
-  category: 'ai',
   description: 'AI-powered web search — get detailed answers from the web',
   usage: '.searchai <query>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/searchai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a search query\n\nExample: .searchai latest AI news');
-    await react(sock, msg, '🌐');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        query
-      });
-      // result can be a string or array of search objects
-      let text;
-      if (typeof result === 'string') {
-        text = result;
-      } else if (Array.isArray(result)) {
-        text = result.slice(0, 3).map((r, i) => {
-          const ans = r?.question?.answer;
-          const body = ans?.body || ans?.text || cleanResult(r);
-          return `*${i + 1}.* ${body}`;
-        }).join('\n\n');
-      } else {
-        text = cleanResult(result);
-      }
-      await send(sock, msg, `🌐 *AI Web Search*\n\n${text}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[searchai]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Search AI error: ${err.message}`);
+  path: '/ai/searchai',
+  emoji: '🌐',
+  title: 'AI Web Search',
+  label: 'Search AI',
+  ask: 'Please provide a search query',
+  example: '.searchai latest AI news',
+  run: input => ({
+    params: {
+      query: input
+    },
+    prompt: input
+  }),
+  // result can be a string or array of search objects
+  format: result => {
+    if (typeof result === 'string') return result;
+    if (Array.isArray(result)) {
+      return result.slice(0, 3).map((r, i) => {
+        const ans = r?.question?.answer;
+        const body = ans?.body || ans?.text || cleanResult(r);
+        return `*${i + 1}.* ${body}`;
+      }).join('\n\n');
     }
+    return cleanResult(result);
   }
-},
+}),
 // ═══════════════════════════════════════════════════════════════════════════
-// SUMMARIZE / RESEARCH  (prompt-wrapped keith AI)
+// SUMMARIZE / RESEARCH
 // ═══════════════════════════════════════════════════════════════════════════
 
-{
+chat({
   name: 'summarize',
   aliases: ['summary'],
-  category: 'ai',
   description: 'Summarize text using AI',
   usage: '.summarize <text>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/keithai',
-  async execute(sock, msg, args, extra) {
-    const text = args.join(' ').trim();
-    if (!text) return extra.reply('❌ Please provide text to summarize\n\nExample: .summarize Paste your long text here');
-    await react(sock, msg, '📝');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: `Summarize the following text concisely:\n\n${text}`
-      });
-      await send(sock, msg, `📝 *Summary*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[summarize]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Summarize error: ${err.message}`);
-    }
+  path: '/keithai',
+  emoji: '📝',
+  title: 'Summary',
+  label: 'Summarize',
+  ask: 'Please provide text to summarize',
+  example: '.summarize Paste your long text here',
+  run: input => {
+    const q = `Summarize the following text concisely:\n\n${input}`;
+    return {
+      params: {
+        q
+      },
+      prompt: q
+    };
   }
-}, {
+}),
+chat({
   name: 'scite',
   aliases: ['research', 'science'],
-  category: 'ai',
   description: 'AI-powered academic/research question answering',
   usage: '.scite <research question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/keithai',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please provide a research question\n\nExample: .scite Effects of caffeine on sleep');
-    await react(sock, msg, '🔬');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: `Answer this academic/research question in detail: ${query}`
-      });
-      await send(sock, msg, `🔬 *Research AI*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[scite]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Research AI error: ${err.message}`);
-    }
+  path: '/keithai',
+  emoji: '🔬',
+  title: 'Research AI',
+  ask: 'Please provide a research question',
+  example: '.scite Effects of caffeine on sleep',
+  run: input => {
+    const q = `Answer this academic/research question in detail: ${input}`;
+    return {
+      params: {
+        q
+      },
+      prompt: q
+    };
   }
-},
+}),
 // ═══════════════════════════════════════════════════════════════════════════
 // CODE AI
 // ═══════════════════════════════════════════════════════════════════════════
 
-{
+chat({
   name: 'codegen',
   aliases: ['code', 'generatecode'],
-  category: 'ai',
   description: 'Generate code in any language using AI',
   usage: '.codegen <description>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/codegen',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please describe the code to generate\n\nExample: .codegen REST API in Node.js');
-    await react(sock, msg, '💻');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `💻 *Code Generator*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[codegen]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Code Generator error: ${err.message}`);
-    }
-  }
-}, {
+  path: '/ai/codegen',
+  emoji: '💻',
+  title: 'Code Generator',
+  ask: 'Please describe the code to generate',
+  example: '.codegen REST API in Node.js',
+  run: input => ({
+    params: {
+      q: input
+    },
+    prompt: `Write clean, working code for the following request, then explain it briefly:\n\n${input}`
+  })
+}),
+chat({
   name: 'codedescribe',
   aliases: ['whatscode', 'explaincode'],
-  category: 'ai',
   description: 'Explain what a piece of code does',
   usage: '.codedescribe <code>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/whatdoesthiscodedo',
-  async execute(sock, msg, args, extra) {
-    const code = args.join(' ').trim();
-    if (!code) return extra.reply('❌ Please provide code to explain\n\nExample: .codedescribe console.log(\'hello\')');
-    await react(sock, msg, '🔍');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        code
-      });
-      await send(sock, msg, `🔍 *Code Explained*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[codedescribe]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Code Describe error: ${err.message}`);
-    }
-  }
-},
+  path: '/whatdoesthiscodedo',
+  emoji: '🔍',
+  title: 'Code Explained',
+  label: 'Code Describe',
+  ask: 'Please provide code to explain',
+  example: ".codedescribe console.log('hello')",
+  run: input => ({
+    params: {
+      code: input
+    },
+    prompt: `Explain clearly what this code does:\n\n${input}`
+  })
+}),
 // ═══════════════════════════════════════════════════════════════════════════
 // CREATIVE AI
 // ═══════════════════════════════════════════════════════════════════════════
 
-{
+chat({
   name: 'lyricsgen',
   aliases: ['genlyrics', 'ailyrics'],
-  category: 'ai',
   description: 'Generate song lyrics. Format: .lyricsgen topic | genre | mood | structure | language',
   usage: '.lyricsgen heartbreak | blues | sad | verse_chorus_bridge | en',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/lyricsgen',
-  async execute(sock, msg, args, extra) {
-    const input = args.join(' ').trim();
-    if (!input) {
-      return extra.reply(`🎵 *Lyrics Generator*\n\n` + `Format: _.lyricsgen topic | genre | mood | structure | language_\n\n` + `Example: _.lyricsgen heartbreak | blues | sad | verse_chorus_bridge | en_\n\n` + `*Defaults:* genre=pop, mood=happy, structure=verse_chorus, language=en`);
-    }
+  path: '/ai/lyricsgen',
+  emoji: '🎵',
+  title: 'Generated Lyrics',
+  label: 'Lyrics Generator',
+  help: `🎵 *Lyrics Generator*\n\n` + `Format: _.lyricsgen topic | genre | mood | structure | language_\n\n` + `Example: _.lyricsgen heartbreak | blues | sad | verse_chorus_bridge | en_\n\n` + `*Defaults:* genre=pop, mood=happy, structure=verse_chorus, language=en`,
+  run: input => {
     const parts = input.split('|').map(s => s.trim());
     const [topic = input, genre = 'pop', mood = 'happy', structure = 'verse_chorus', language = 'en'] = parts;
-    await react(sock, msg, '🎵');
-    try {
-      const result = await ravenn(this.apiUrl, {
+    return {
+      params: {
         topic,
         genre,
         mood,
         structure,
         language
-      });
-      await send(sock, msg, `🎵 *Generated Lyrics*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[lyricsgen]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Lyrics Generator error: ${err.message}`);
-    }
+      },
+      prompt: `Write original song lyrics about "${topic}". Genre: ${genre}. Mood: ${mood}. Structure: ${structure.replace(/_/g, ' ')}. Language code: ${language}.`
+    };
   }
-}, {
+}),
+chat({
   name: 'speechwriter',
   aliases: ['writespeech', 'speech'],
-  category: 'ai',
   description: 'Write a speech on any topic. Format: .speechwriter topic | length | type | tone',
   usage: '.speechwriter how to pass exams | short | dedication | serious',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/speechwriter',
-  async execute(sock, msg, args, extra) {
-    const input = args.join(' ').trim();
-    if (!input) {
-      return extra.reply(`🎤 *Speech Writer*\n\n` + `Format: _.speechwriter topic | length | type | tone_\n\n` + `Example: _.speechwriter climate change | medium | persuasive | serious_\n\n` + `*Lengths:* short, medium, long\n` + `*Types:* dedication, persuasive, informative, motivational\n` + `*Tones:* serious, casual, formal, inspirational`);
-    }
+  path: '/ai/speechwriter',
+  emoji: '🎤',
+  title: 'Speech',
+  label: 'Speech Writer',
+  help: `🎤 *Speech Writer*\n\n` + `Format: _.speechwriter topic | length | type | tone_\n\n` + `Example: _.speechwriter climate change | medium | persuasive | serious_\n\n` + `*Lengths:* short, medium, long\n` + `*Types:* dedication, persuasive, informative, motivational\n` + `*Tones:* serious, casual, formal, inspirational`,
+  run: input => {
     const parts = input.split('|').map(s => s.trim());
     const [topic = input, length = 'short', type = 'informative', tone = 'formal'] = parts;
-    await react(sock, msg, '🎤');
-    try {
-      const result = await ravenn(this.apiUrl, {
+    return {
+      params: {
         topic,
         length,
         type,
         tone
-      });
-      await send(sock, msg, `🎤 *Speech*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[speechwriter]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Speech Writer error: ${err.message}`);
-    }
+      },
+      prompt: `Write a ${length} ${type} speech about "${topic}" in a ${tone} tone.`
+    };
   }
-}, {
+}),
+chat({
   name: 'dreamanalyzer',
   aliases: ['dream', 'analyzedream'],
-  category: 'ai',
   description: 'Interpret and analyze your dreams using AI',
   usage: '.dreamanalyzer <describe your dream>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/dreamanalyzer',
-  async execute(sock, msg, args, extra) {
-    const query = args.join(' ').trim();
-    if (!query) return extra.reply('❌ Please describe your dream\n\nExample: .dreamanalyzer I dreamt about flying over the ocean');
-    await react(sock, msg, '🌙');
-    try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
-      });
-      await send(sock, msg, `🌙 *Dream Analysis*\n\n${cleanResult(result)}`);
-      await react(sock, msg, '✅');
-    } catch (err) {
-      console.error('[dreamanalyzer]', err.message);
-      await react(sock, msg, '❌');
-      extra.reply(`❌ Dream Analyzer error: ${err.message}`);
-    }
-  }
-},
+  path: '/ai/dreamanalyzer',
+  emoji: '🌙',
+  title: 'Dream Analysis',
+  label: 'Dream Analyzer',
+  ask: 'Please describe your dream',
+  example: '.dreamanalyzer I dreamt about flying over the ocean',
+  run: input => ({
+    params: {
+      q: input
+    },
+    prompt: `Interpret and analyze this dream in a thoughtful, friendly way:\n\n${input}`
+  })
+}),
 // ═══════════════════════════════════════════════════════════════════════════
-// VISION AI
+// VISION AI  (Keith -> Gemini -> free vision AI)
 // ═══════════════════════════════════════════════════════════════════════════
 
 {
@@ -887,23 +705,26 @@ module.exports = [
   category: 'ai',
   description: 'Analyze an image using AI vision. Reply to an image or provide a URL.',
   usage: '.vision <question> (reply to image) | .vision <url> <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/vision',
+  apiUrl: BASE + '/ai/vision',
   async execute(sock, msg, args, extra) {
     await react(sock, msg, '👁️');
     try {
-      const {
-        url: imageUrl,
-        remainingArgs
-      } = await resolveImageUrl(sock, msg, args);
-      if (!imageUrl) {
+      const image = await loadImage(sock, msg, args);
+      if (!image) {
         return extra.reply(`👁️ *AI Vision*\n\n` + `Reply to an image and ask a question:\n` + `_Reply to image + .vision What is in this image?_\n\n` + `Or provide a URL:\n` + `_.vision https://example.com/img.jpg What is this?_`);
       }
-      const q = remainingArgs.join(' ').trim() || "What's in this image?";
-      const result = await ravenn(this.apiUrl, {
-        image: imageUrl,
+      const q = image.remainingArgs.join(' ').trim() || "What's in this image?";
+      const text = await firstWorking('vision', [['Keith API', async () => cleanResult(await ravenn(BASE + '/ai/vision', {
+        image: await image.getUrl(),
         q
-      });
-      await send(sock, msg, `👁️ *AI Vision*\n\n${cleanResult(result)}`);
+      }, 30000))], ['Gemini', async () => (await askMedia(q, {
+        data: image.buffer.toString('base64'),
+        mimeType: image.mimeType
+      }, {
+        system: SYSTEM,
+        maxTokens: 1500
+      })).text], ['free vision AI', () => visionFree(image.buffer, image.mimeType, q)]]);
+      await send(sock, msg, `👁️ *AI Vision*\n\n${text}`);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[vision]', err.message);
@@ -921,32 +742,53 @@ module.exports = [
   aliases: ['texttospeech', 'aispeech'],
   category: 'ai',
   description: 'Convert text to speech using AI voices',
-  usage: '.tts <text>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/tts',
+  usage: '.tts <text>  |  .tts <lang> <text>',
+  apiUrl: BASE + '/ai/tts',
   async execute(sock, msg, args, extra) {
-    const text = args.join(' ').trim();
-    if (!text) return extra.reply('❌ Please provide text\n\nExample: .tts Hello, how are you today?');
+    let lang = 'en';
+    let words = args;
+    if (args.length > 1 && LANG_CODES.has(args[0].toLowerCase())) {
+      lang = args[0].toLowerCase();
+      words = args.slice(1);
+    }
+    const text = words.join(' ').trim();
+    if (!text) return extra.reply('❌ Please provide text\n\nExample: .tts Hello, how are you today?\nOther language: .tts sw Habari yako');
     await react(sock, msg, '🔊');
     try {
-      const result = await ravenn(this.apiUrl, {
-        q: text
-      });
-      const voices = Array.isArray(result) ? result : [];
-      if (!voices.length) throw new Error('No voices returned');
-      // Send first voice's audio
-      const voice = voices[0];
-      await sock.sendMessage(extra.from, {
-        audio: {
-          url: voice.audio_url
-        },
-        mimetype: 'audio/mpeg',
-        ptt: false
-      }, {
-        quoted: msg
-      });
-      // List all available voice names
-      const names = voices.slice(0, 8).map(v => `• ${v.voice_name}`).join('\n');
-      await send(sock, msg, `🔊 *Text to Speech*\n\n_Voice: ${voice.voice_name}_\n\n*Other available voices:*\n${names}`);
+      let result = null;
+      try {
+        const voices = await ravenn(BASE + '/ai/tts', {
+          q: text
+        }, 30000);
+        if (Array.isArray(voices) && voices.length && voices[0].audio_url) result = voices;
+      } catch (e) {
+        console.error('[tts] Keith API failed, using Google voice:', e.message);
+      }
+      if (result) {
+        // Send first voice's audio
+        const voice = result[0];
+        await sock.sendMessage(extra.from, {
+          audio: {
+            url: voice.audio_url
+          },
+          mimetype: 'audio/mpeg',
+          ptt: false
+        }, {
+          quoted: msg
+        });
+        // List all available voice names
+        const names = result.slice(0, 8).map(v => `• ${v.voice_name}`).join('\n');
+        await send(sock, msg, `🔊 *Text to Speech*\n\n_Voice: ${voice.voice_name}_\n\n*Other available voices:*\n${names}`);
+      } else {
+        const audio = await googleTts(text, lang);
+        await sock.sendMessage(extra.from, {
+          audio,
+          mimetype: 'audio/mpeg',
+          ptt: false
+        }, {
+          quoted: msg
+        });
+      }
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[tts]', err.message);
@@ -954,26 +796,33 @@ module.exports = [
       extra.reply(`❌ TTS error: ${err.message}`);
     }
   }
-}, {
+},
+{
   name: 'whisper',
   aliases: ['speech2text', 'aistranscribe', 'transcribe'],
   category: 'ai',
   description: 'Transcribe audio using AI. Reply to a voice note/audio or provide a URL.',
   usage: '.whisper (reply to audio) | .whisper <audio url>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/transcribe',
+  apiUrl: BASE + '/ai/transcribe',
   async execute(sock, msg, args, extra) {
     await react(sock, msg, '🎙️');
     try {
-      const {
-        url
-      } = await resolveAudioUrl(sock, msg, args);
-      if (!url) {
+      const audio = await loadAudio(sock, msg, args);
+      if (!audio) {
         return extra.reply(`🎙️ *AI Transcribe*\n\n` + `Reply to a voice note or audio file:\n` + `_Reply to audio + .whisper_\n\n` + `Or provide a URL:\n` + `_.whisper https://example.com/audio.mp3_`);
       }
-      const result = await ravenn(this.apiUrl, {
-        q: url
-      });
-      const text = typeof result === 'string' ? result : result?.text || result?.transcript || cleanResult(result);
+      const text = await firstWorking('whisper', [['Keith API', async () => {
+        const result = await ravenn(BASE + '/ai/transcribe', {
+          q: await audio.getUrl()
+        }, 40000);
+        return typeof result === 'string' ? result : result?.text || result?.transcript || cleanResult(result);
+      }], ['Groq', () => groqTranscribe(audio.buffer, audio.mimeType)], ['Gemini', async () => (await askMedia('Transcribe this audio word for word. Reply with only the transcription, in the language spoken.', {
+        data: audio.buffer.toString('base64'),
+        mimeType: audio.mimeType
+      }, {
+        maxTokens: 4000,
+        temperature: 0.1
+      })).text]]);
       await send(sock, msg, `🎙️ *Transcription*\n\n${text}`);
       await react(sock, msg, '✅');
     } catch (err) {
@@ -984,7 +833,7 @@ module.exports = [
   }
 },
 // ═══════════════════════════════════════════════════════════════════════════
-// IMAGE GENERATION
+// IMAGE GENERATION (Keith API, with free image AI backup)
 // ═══════════════════════════════════════════════════════════════════════════
 
 {
@@ -993,21 +842,24 @@ module.exports = [
   category: 'ai',
   description: 'Generate an AI image using Magic Studio',
   usage: '.magicstudio <prompt>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/magicstudio',
+  apiUrl: BASE + '/ai/magicstudio',
   async execute(sock, msg, args, extra) {
     const prompt = args.join(' ').trim();
     if (!prompt) return extra.reply('❌ Please provide a prompt\n\nExample: .magicstudio a futuristic city at sunset');
     await react(sock, msg, '✨');
     try {
-      const buffer = await ravennBinary(this.apiUrl, {
-        prompt
-      });
-      await sock.sendMessage(extra.from, {
-        image: buffer,
-        caption: `✨ *Magic Studio AI*\n\n_Prompt:_ ${prompt}`
-      }, {
-        quoted: msg
-      });
+      let buffer;
+      try {
+        buffer = await ravennBinary(BASE + '/ai/magicstudio', {
+          prompt
+        });
+      } catch (e) {
+        console.error('[magicstudio] Keith API failed, using built-in image AI:', e.message);
+        buffer = await generateImage(prompt);
+      }
+      await sendImage(sock, extra, msg, {
+        buffer
+      }, `✨ *Magic Studio AI*\n\n_Prompt:_ ${prompt}`);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[magicstudio]', err.message);
@@ -1015,63 +867,29 @@ module.exports = [
       extra.reply(`❌ Magic Studio error: ${err.message}`);
     }
   }
-}, {
+},
+{
   name: 'generate',
   aliases: ['genimage', 'aiimage', 'dalle', 'flux', 'fluxai'],
   category: 'ai',
-  description: 'Generate an AI image using Flux (ravenn.site)',
+  description: 'Generate an AI image using Flux',
   usage: '.generate <prompt>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/flux',
+  apiUrl: BASE + '/ai/flux',
   async execute(sock, msg, args, extra) {
     const prompt = args.join(' ').trim();
     if (!prompt) return extra.reply('❌ Please provide a prompt\n\nExample: .generate sunset over mountains');
     await react(sock, msg, '🎨');
     try {
-      const resp = await axios.get(this.apiUrl, {
-        params: {
-          q: prompt
-        },
-        responseType: 'arraybuffer',
-        timeout: 60000
-      });
-      const raw = Buffer.from(resp.data);
-
-      // Always try parsing as JSON first to catch error envelopes or URL results
-      let handled = false;
+      let img;
       try {
-        const json = JSON.parse(raw.toString('utf8'));
-        // Explicit error from API
-        if (json.status === false) {
-          throw new Error(json.error || 'Flux service returned an error');
-        }
-        // API returned a URL inside result
-        const imgUrl = typeof json.result === 'string' ? json.result : null;
-        if (imgUrl) {
-          await sock.sendMessage(extra.from, {
-            image: {
-              url: imgUrl
-            },
-            caption: `🎨 *AI Image*\n\n_Prompt:_ ${prompt}`
-          }, {
-            quoted: msg
-          });
-          handled = true;
-        }
-      } catch (jsonErr) {
-        // If it was our explicit API error, rethrow it
-        if (!(jsonErr instanceof SyntaxError)) throw jsonErr;
-        // Otherwise it was not JSON at all — treat as binary below
+        img = await fluxImage(BASE + '/ai/flux', prompt);
+      } catch (e) {
+        console.error('[generate] Flux API failed, using built-in image AI:', e.message);
+        img = {
+          buffer: await generateImage(prompt)
+        };
       }
-      if (!handled) {
-        // Response is raw binary image bytes
-        if (raw.length < 100) throw new Error('Response too small to be a valid image');
-        await sock.sendMessage(extra.from, {
-          image: raw,
-          caption: `🎨 *AI Image*\n\n_Prompt:_ ${prompt}`
-        }, {
-          quoted: msg
-        });
-      }
+      await sendImage(sock, extra, msg, img, `🎨 *AI Image*\n\n_Prompt:_ ${prompt}`);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[generate]', err.message);
@@ -1090,28 +908,37 @@ module.exports = [
   category: 'ai',
   description: 'Remove the background from an image. Reply to image or provide URL.',
   usage: '.removebg (reply to image) | .removebg <url>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/removebg',
+  apiUrl: BASE + '/ai/removebg',
   async execute(sock, msg, args, extra) {
     await react(sock, msg, '✂️');
     try {
-      const {
-        url
-      } = await resolveImageUrl(sock, msg, args);
-      if (!url) {
+      const image = await loadImage(sock, msg, args);
+      if (!image) {
         return extra.reply('❌ Reply to an image or provide an image URL\n\nExample: .removebg https://example.com/image.jpg');
       }
-      const result = await ravenn(this.apiUrl, {
-        url
-      });
-      const imgUrl = typeof result === 'string' ? result : Array.isArray(result) ? result[0] : result?.url || cleanResult(result);
-      await sock.sendMessage(extra.from, {
-        image: {
-          url: imgUrl
-        },
-        caption: '✂️ *Background Removed*'
-      }, {
-        quoted: msg
-      });
+      const instruction = 'Remove the background from this image. Keep the main subject exactly as it is, with clean edges, and place it on a plain pure white background.';
+      let caption = '✂️ *Background Removed*';
+      const img = await firstWorking('removebg', [['Keith API', async () => {
+        const link = urlFrom(await ravenn(BASE + '/ai/removebg', {
+          url: await image.getUrl()
+        }, 40000));
+        return link ? {
+          url: link
+        } : null;
+      }], ['Gemini', async () => {
+        const buffer = await editImageGemini(image.buffer, image.mimeType, instruction);
+        caption = '✂️ *Background Removed*\n_(plain white background)_';
+        return {
+          buffer
+        };
+      }], ['free image AI', async () => {
+        const buffer = await editImagePollinations(await image.getUrl(), instruction);
+        caption = '✂️ *Background Removed*\n_(plain white background)_';
+        return {
+          buffer
+        };
+      }]]);
+      await sendImage(sock, extra, msg, img, caption);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[removebg]', err.message);
@@ -1119,36 +946,38 @@ module.exports = [
       extra.reply(`❌ Remove BG error: ${err.message}`);
     }
   }
-}, {
+},
+{
   name: 'imagehd',
   aliases: ['enhanceimage', 'hd', 'aiupscale'],
   category: 'ai',
   description: 'Enhance an image to HD quality using AI. Reply to image or provide URL.',
   usage: '.imagehd (reply to image) | .imagehd <url>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/hd',
+  apiUrl: BASE + '/ai/hd',
   async execute(sock, msg, args, extra) {
     await react(sock, msg, '🔆');
     try {
-      const {
-        url
-      } = await resolveImageUrl(sock, msg, args);
-      if (!url) {
+      const image = await loadImage(sock, msg, args);
+      if (!image) {
         return extra.reply('❌ Reply to an image or provide an image URL\n\nExample: .imagehd https://example.com/image.jpg');
       }
-      const result = await ravenn(this.apiUrl, {
-        url
-      });
-      // result is an array with one URL
-      const imgUrl = Array.isArray(result) ? result[0] : typeof result === 'string' ? result : null;
-      if (!imgUrl) throw new Error('No enhanced image URL returned');
-      await sock.sendMessage(extra.from, {
-        image: {
-          url: imgUrl
-        },
-        caption: '🔆 *Image Enhanced to HD*'
-      }, {
-        quoted: msg
-      });
+      let caption = '🔆 *Image Enhanced to HD*';
+      const img = await firstWorking('imagehd', [['Keith API', async () => {
+        // result is an array with one URL
+        const link = urlFrom(await ravenn(BASE + '/ai/hd', {
+          url: await image.getUrl()
+        }, 40000));
+        return link ? {
+          url: link
+        } : null;
+      }], ['built-in enhancer', async () => {
+        const buffer = await localEnhance(image.buffer);
+        caption = '🔆 *Image Enhanced*\n_Upscaled 2x and sharpened_';
+        return {
+          buffer
+        };
+      }]]);
+      await sendImage(sock, extra, msg, img, caption);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[imagehd]', err.message);
@@ -1156,38 +985,36 @@ module.exports = [
       extra.reply(`❌ Image HD error: ${err.message}`);
     }
   }
-}, {
+},
+{
   name: 'imageedit',
   aliases: ['editimage', 'aiedit', 'editimg'],
   category: 'ai',
   description: 'Edit an image with an AI instruction. Reply to image or provide URL.',
   usage: '.imageedit <instruction> (reply to image) | .imageedit <url> <instruction>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/imageedit',
+  apiUrl: BASE + '/ai/imageedit',
   async execute(sock, msg, args, extra) {
     await react(sock, msg, '🖌️');
     try {
-      const {
-        url,
-        remainingArgs
-      } = await resolveImageUrl(sock, msg, args);
-      const instruction = remainingArgs.join(' ').trim();
-      if (!url || !instruction) {
+      const image = await loadImage(sock, msg, args);
+      const instruction = image ? image.remainingArgs.join(' ').trim() : '';
+      if (!image || !instruction) {
         return extra.reply(`🖌️ *AI Image Editor*\n\n` + `Reply to an image and add an instruction:\n` + `_Reply to image + .imageedit make it black and white_\n\n` + `Or with a URL:\n` + `_.imageedit https://example.com/img.jpg make him smile_`);
       }
-      const result = await ravenn(this.apiUrl, {
-        q: instruction,
-        url
-      });
-      const imgUrl = typeof result === 'string' ? result : Array.isArray(result) ? result[0] : result?.url || null;
-      if (!imgUrl) throw new Error('No edited image returned');
-      await sock.sendMessage(extra.from, {
-        image: {
-          url: imgUrl
-        },
-        caption: `🖌️ *AI Edited Image*\n\n_Instruction:_ ${instruction}`
-      }, {
-        quoted: msg
-      });
+      const img = await firstWorking('imageedit', [['Keith API', async () => {
+        const link = urlFrom(await ravenn(BASE + '/ai/imageedit', {
+          q: instruction,
+          url: await image.getUrl()
+        }, 40000));
+        return link ? {
+          url: link
+        } : null;
+      }], ['Gemini', async () => ({
+        buffer: await editImageGemini(image.buffer, image.mimeType, instruction)
+      })], ['free image AI', async () => ({
+        buffer: await editImagePollinations(await image.getUrl(), instruction)
+      })]]);
+      await sendImage(sock, extra, msg, img, `🖌️ *AI Edited Image*\n\n_Instruction:_ ${instruction}`);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[imageedit]', err.message);
