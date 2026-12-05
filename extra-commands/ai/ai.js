@@ -624,26 +624,27 @@ module.exports = [
   name: 'wormgpt',
   aliases: ['wgpt', 'darkgpt'],
   category: 'ai',
-  description: 'Ask WormGPT a question',
+  description: 'Ask the AI a question',
   usage: '.wormgpt <question>',
-  apiUrl: 'https://apiskeith2-production-ec66.up.railway.app/ai/wormgpt',
   async execute(sock, msg, args, extra) {
     const query = args.join(' ').trim();
     if (!query) return extra.reply('❌ Please provide a question\n\nExample: .wormgpt hi');
     await react(sock, msg, '😈');
     try {
-      const result = await ravenn(this.apiUrl, {
-        q: query
+      const { ask } = require('../../utils/ai');
+      const r = await ask(query, {
+        system: 'You are a helpful assistant replying inside WhatsApp. Keep answers clear and reasonably short.'
       });
-      await send(sock, msg, `😈 *WormGPT*\n\n${cleanResult(result)}`);
+      await send(sock, msg, `🤖 *AI*\n\n${cleanResult(r.text)}`);
       await react(sock, msg, '✅');
     } catch (err) {
       console.error('[wormgpt]', err.message);
       await react(sock, msg, '❌');
-      extra.reply(`❌ WormGPT error: ${err.message}`);
+      extra.reply(`❌ AI error: ${err.message}`);
     }
   }
 },
+
 // ═══════════════════════════════════════════════════════════════════════════
 // SEARCH / WEB AI
 // ═══════════════════════════════════════════════════════════════════════════
