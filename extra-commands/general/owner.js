@@ -1,41 +1,74 @@
 /**
- * Owner Command - Sends bot owner's contact card (vCard)
+ * Owner Command - Sends the contact cards (vCards) of every bot owner
+ *
+ * Shows all numbers listed in OWNER_NUMBER (config/config.js).
+ * Give them names with the OWNER_NAMES setting on your host, in the same
+ * order as the numbers, e.g.  OWNER_NAMES=Prime,Prime Two
  */
 
 const config = require('../../config');
+
+function ownerList() {
+  const numbers = [].concat(config.ownerNumber || [])
+    .map(n => String(n).replace(/\D/g, ''))
+    .filter(Boolean);
+
+  const custom = (process.env.OWNER_NAMES || '')
+    .split(',')
+    .map(n => n.trim())
+    .filter(Boolean);
+
+  const base = [].concat(config.ownerName || 'Bot Owner')[0];
+
+  return numbers.map((number, index) => ({
+    number,
+    name: custom[index] || (numbers.length > 1 ? `${base} • Dev ${index + 1}` : base)
+  }));
+}
+
+function makeVCard({ name, number }) {
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `N:;${name};;;`,
+    `FN:${name}`,
+    `ORG:${config.botName || 'PRIMACY SPX ULTRA'} Developers;`,
+    'TITLE:Developer',
+    `TEL;type=CELL;type=VOICE;waid=${number}:+${number}`,
+    'END:VCARD'
+  ].join('\n');
+}
+
 module.exports = {
   name: 'owner',
-  aliases: ['creator', 'dev', 'botowner'],
+  aliases: ['creator', 'dev', 'botowner', 'owners'],
   category: 'general',
-  description: 'Show bot owner contact information',
+  description: 'Show the bot owners and their contact cards',
   usage: '.owner',
   ownerOnly: false,
   async execute(sock, msg, args, extra) {
     try {
       const chatId = extra.from;
+      const owners = ownerList();
 
-      // Owner numbers array -> convert each to a vCard
-      const ownerNames = Array.isArray(config.ownerName) ? config.ownerName : [config.ownerName];
-      const vCards = config.ownerNumber.map((num, index) => {
-        const name = ownerNames[index] || ownerNames[0] || 'Bot Owner';
-        return {
-          vcard: `
-BEGIN:VCARD
-VERSION:3.0
-FN:${name}
-TEL;waid=${num}:${num}
-END:VCARD
-                    `.trim()
-        };
-      });
-      const displayName = ownerNames[0] || config.ownerName || 'Bot Owner';
+      if (!owners.length) {
+        return extra.reply('❌ No owner number is set. Add OWNER_NUMBER on your host.');
+      }
+
       await sock.sendMessage(chatId, {
         contacts: {
-          displayName: displayName,
-          contacts: vCards
+          displayName: owners.length > 1 ? `${owners.length} Bot Owners` : owners[0].name,
+          contacts: owners.map(owner => ({ vcard: makeVCard(owner) }))
         }
-      });
-      await extra.reply('👑 Here is the contact of my *Owner*.');
+      }, { quoted: msg });
+
+      const lines = owners.map((owner, index) =>
+        `${index + 1}. *${owner.name}*\n   📞 wa.me/${owner.number}`
+      );
+
+      await extra.reply(
+        `👑 *BOT ${owners.length > 1 ? 'OWNERS' : 'OWNER'}*\n\n${lines.join('\n\n')}\n\n_Tap a contact card above to message or save it._`
+      );
     } catch (error) {
       console.error('Owner command error:', error);
       await extra.reply(`❌ Error: ${error.message}`);
