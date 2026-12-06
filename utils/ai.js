@@ -3,6 +3,9 @@ const { getBuffer } = require("./net");
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+// Models do not know today's date, so it is added to every system prompt.
+const withDate = (system) => `Today's date and time (UTC): ${new Date().toUTCString()}.` + (system ? `\n${system}` : "");
+
 // ─── Gemini (needs GEMINI_API_KEY) ───
 // Google retires old model names often, so instead of hard-coding one we ask Google which models this key
 // can use. Stable models are tried first (preview models are the ones that are often "overloaded"), and if
@@ -52,7 +55,7 @@ async function gemini(prompt, { system, history = [], media, maxTokens = 1200, t
         ],
         generationConfig: { temperature, maxOutputTokens: maxTokens }
     };
-    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    body.systemInstruction = { parts: [{ text: withDate(system) }] };
     if (!media) body.tools = [{ google_search: {} }]; // lets Gemini search Google for current facts
 
     let models;
@@ -142,11 +145,24 @@ async function editImageGemini(buffer, mimeType, instruction) {
     throw lastError;
 }
 
-// ─── Free fallback (no key needed, but slow and rate limited) ───
-async function pollinations(prompt, system) {
+// ─── Free fallback (no key needed, but slower and rate limited) ───
+async function pollinations(prompt, system, history = []) {
+    // Proper chat request: keeps the full system prompt and the conversation so far.
+    try {
+        const messages = [
+            { role: "system", content: String(withDate(system)).slice(0, 6000) },
+            ...history.map(h => ({ role: h.role === "model" ? "assistant" : "user", content: String(h.text).slice(0, 2000) })),
+            { role: "user", content: String(prompt).slice(0, 4000) }
+        ];
+        const r = await axios.post("https://text.pollinations.ai/openai", { model: "openai", messages, max_tokens: 1200 }, { timeout: 50000 });
+        const text = String(r.data?.choices?.[0]?.message?.content || "").trim();
+        if (text) return { text, source: "pollinations" };
+    } catch (e) { /* fall through to the simple request below */ }
+
+    // Simple request (short prompts only, because everything goes inside the link)
     const short = String(prompt).slice(0, 1500);
     const r = await axios.get("https://text.pollinations.ai/" + encodeURIComponent(short), {
-        params: { model: "openai", ...(system ? { system: String(system).slice(0, 800) } : {}) },
+        params: { model: "openai", system: String(withDate(system)).slice(0, 800) },
         timeout: 50000, responseType: "text", transformResponse: x => x
     });
     const text = String(r.data || "").trim();
@@ -161,7 +177,7 @@ async function ask(prompt, opts = {}) {
         try { return await gemini(prompt, opts); }
         catch (e) { geminiError = e; console.log("⚠️ Gemini failed:", e.response?.status || "", e.response?.data?.error?.message || e.message); }
     }
-    try { return await pollinations(prompt, opts.system); }
+    try { return await pollinations(prompt, opts.system, opts.history || []); }
     catch (e) {
         console.log("⚠️ Free AI fallback failed:", e.message);
         const why = geminiError ? (geminiError.response?.data?.error?.message || geminiError.message) : "GEMINI_API_KEY is not set";
