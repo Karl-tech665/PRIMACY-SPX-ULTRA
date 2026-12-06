@@ -9,7 +9,10 @@ const config = {
     botName: process.env.BOT_NAME || baseConfig.BOT_NAME,
     prefix: process.env.PREFIX || baseConfig.PREFIX || ".",
     ownerName: process.env.OWNER_NAME || baseConfig.OWNER_NAME,
-    ownerNumber: process.env.OWNER_NUMBER || baseConfig.OWNER_NUMBER,
+    // Always the parsed array from config.js - never re-derived from the
+    // raw env var here, so there is exactly one place that understands the
+    // comma-separated OWNER_NUMBER format.
+    ownerNumber: baseConfig.OWNER_NUMBER,
     version: baseConfig.VERSION || "2.1.0",
 
     timezone: process.env.TIMEZONE || "UTC",
