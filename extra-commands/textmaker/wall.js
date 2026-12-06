@@ -1,19 +1,4 @@
-/**
- * Wall Text Effect
- *
- * IMPORTANT, please read: WhatsApp gives bots no way to change anyone's
- * actual chat wallpaper - that setting lives only on each person's own
- * phone, inside the WhatsApp app itself, and no message a bot can send
- * changes it for them. This command instead draws your text onto a
- * brick-wall image (like spray-painted graffiti) that the group can see
- * and save, which is the closest real feature to what "wall" commands in
- * other bots are actually doing under the hood.
- *
- * Built entirely with Jimp (already a project dependency) rather than an
- * external "wall generator" API, so it has nothing that can go down or
- * time out the way the reference screenshot's version did
- * ("connect ECONNREFUSED ...").
- */
+"use strict";
 
 const Jimp = require("jimp");
 const config = require("../../config");
@@ -25,12 +10,24 @@ const BRICK_H = 40;
 const MORTAR = 6;
 const MAX_TEXT_LENGTH = 40;
 
-const BRICK_COLOR = 0x8B3A2Bff;
+const DEFAULT_BRICK_COLOR = 0x8B3A2Bff;
 const MORTAR_COLOR = 0x3A3A3Aff;
 
-async function buildWallImage(text) {
+function parseBrickColor(hex) {
+    if (!hex) return DEFAULT_BRICK_COLOR;
+
+    const clean = String(hex).replace("#", "");
+
+    if (!/^[0-9a-f]{6}$/i.test(clean)) return DEFAULT_BRICK_COLOR;
+
+    const value = parseInt(clean + "ff", 16);
+
+    return Number.isFinite(value) ? value : DEFAULT_BRICK_COLOR;
+}
+
+async function buildWallImage(text, brickColor) {
     const canvas = new Jimp(WIDTH, HEIGHT, MORTAR_COLOR);
-    const brick = new Jimp(BRICK_W - MORTAR, BRICK_H - MORTAR, BRICK_COLOR);
+    const brick = new Jimp(BRICK_W - MORTAR, BRICK_H - MORTAR, brickColor);
 
     let row = 0;
     for (let y = 0; y < HEIGHT; y += BRICK_H) {
@@ -46,10 +43,13 @@ async function buildWallImage(text) {
     const textBoxY = HEIGHT / 2 - 90;
     const textBoxHeight = 180;
 
-    // Black "shadow" copy offset a few pixels, then white text on top -
-    // gives the painted/graffiti look without needing a real image API.
-    const blackFont = await Jimp.loadFont(Jimp.FONT_SANS_64_BLACK);
-    const whiteFont = await Jimp.loadFont(Jimp.FONT_SANS_64_WHITE);
+    let blackFont, whiteFont;
+    try {
+        blackFont = await Jimp.loadFont(Jimp.FONT_SANS_64_BLACK);
+        whiteFont = await Jimp.loadFont(Jimp.FONT_SANS_64_WHITE);
+    } catch (error) {
+        throw new Error(`Could not load the text font (${error.message}). Reinstall node_modules/jimp.`);
+    }
 
     const printOptions = {
         text,
@@ -57,23 +57,8 @@ async function buildWallImage(text) {
         alignmentY: Jimp.VERTICAL_ALIGN_MIDDLE
     };
 
-    canvas.print(
-        blackFont,
-        14,
-        textBoxY + 5,
-        printOptions,
-        WIDTH - 20,
-        textBoxHeight
-    );
-
-    canvas.print(
-        whiteFont,
-        10,
-        textBoxY,
-        printOptions,
-        WIDTH - 20,
-        textBoxHeight
-    );
+    canvas.print(blackFont, 14, textBoxY + 5, printOptions, WIDTH - 20, textBoxHeight);
+    canvas.print(whiteFont, 10, textBoxY, printOptions, WIDTH - 20, textBoxHeight);
 
     return canvas.getBufferAsync(Jimp.MIME_JPEG);
 }
@@ -84,45 +69,51 @@ module.exports = {
     category: "textmaker",
     description: "Paint your text onto a brick wall image",
     usage: ".wall <text>",
-    async execute(sock, msg, args) {
-        const chatId = msg.key.remoteJid;
+
+    async execute(sock, msg, args, extra = {}) {
+        const chatId = extra.from || msg.key.remoteJid;
+        const reply = (text, options = {}) =>
+            extra.reply
+                ? extra.reply(text, options)
+                : sock.sendMessage(chatId, { text, ...options }, { quoted: msg });
+
         const text = args.join(" ").trim();
+        const prefix = extra.prefix || config.PREFIX || config.prefix || ".";
 
         if (!text) {
-            return sock.sendMessage(
-                chatId,
-                { text: `Please provide text to paint on the wall.\nExample: ${config.PREFIX || "."}wall PRIMACY SPX` },
-                { quoted: msg }
-            );
+            return reply(`Please provide text to paint on the wall.\nExample: ${prefix}wall PRIMACY SPX`);
         }
 
         if (text.length > MAX_TEXT_LENGTH) {
-            return sock.sendMessage(
-                chatId,
-                { text: `❌ That's too long for the wall (max ${MAX_TEXT_LENGTH} characters). Try something shorter.` },
-                { quoted: msg }
-            );
+            return reply(`❌ That's too long for the wall (max ${MAX_TEXT_LENGTH} characters). Try something shorter.`);
+        }
+
+        let brickColor = DEFAULT_BRICK_COLOR;
+        let footer = "";
+
+        try {
+            if (chatId.endsWith("@g.us")) {
+                const database = require("../../database");
+                const settings = database.getGroupSettings(chatId);
+
+                brickColor = parseBrickColor(settings.wallColor);
+                footer = String(settings.wallFooter || "").trim();
+            }
+        } catch (error) {
+            // Group settings are a nice-to-have, never block the command.
         }
 
         try {
-            const buffer = await buildWallImage(text);
+            const buffer = await buildWallImage(text, brickColor);
 
-            await sock.sendMessage(
-                chatId,
-                {
-                    image: buffer,
-                    caption: `GENERATED BY ${config.botName}`
-                },
-                { quoted: msg }
-            );
+            const caption = footer
+                ? `GENERATED BY ${config.botName || config.BOT_NAME}\n${footer}`
+                : `GENERATED BY ${config.botName || config.BOT_NAME}`;
+
+            await sock.sendMessage(chatId, { image: buffer, caption }, { quoted: msg });
         } catch (error) {
             console.error("[PRIMACY] wall command failed:", error);
-
-            await sock.sendMessage(
-                chatId,
-                { text: `❌ Error: ${error.message}` },
-                { quoted: msg }
-            );
+            return reply(`❌ Error: ${error.message}`);
         }
     }
 };
