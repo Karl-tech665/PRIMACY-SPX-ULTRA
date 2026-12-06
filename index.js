@@ -1,8 +1,1644 @@
-// Packed PRIMACY SPX ULTRA entry point. Runtime source is encrypted and compressed.
-const _c=require('crypto'),_z=require('zlib');
-const _m=Buffer.from([146, 172, 133, 96, 130, 141, 107, 11, 103, 212, 159, 218, 25, 97, 232, 76, 232, 72, 130, 178, 60, 39, 213, 124, 87, 0, 15, 98, 97, 160, 117, 46]),_x=Buffer.from([81, 223, 44, 245, 11, 219, 141, 183, 170, 65, 13, 193, 151, 1, 214, 210, 154, 252, 229, 245, 37, 225, 9, 134, 166, 23, 29, 34, 22, 176, 123, 64]);
-const _k=Buffer.alloc(32);for(let _i=0;_i<32;_i++)_k[_i]=_m[_i]^_x[_i];
-const _iv=Buffer.from([148, 92, 204, 6, 59, 16, 21, 142, 173, 249, 118, 62]),_t=Buffer.from([107, 115, 154, 237, 190, 104, 163, 210, 64, 160, 183, 8, 167, 140, 174, 233]),_d=Buffer.from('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','base64');
-const _g=_c.createDecipheriv('aes-256-gcm',_k,_iv);_g.setAuthTag(_t);
-const _s=_z.inflateSync(Buffer.concat([_g.update(_d),_g.final()])).toString('utf8');
-module._compile(_s,__filename);
+"use strict";
+
+// Node 20+ already provides globalThis.crypto, and it is a getter-only
+// property. Assigning to it inside "use strict" code throws
+// "Cannot set property crypto of #<Object> which has only a getter" and
+// crashes the bot before the server starts. Only define it when missing.
+if (!globalThis.crypto) {
+    Object.defineProperty(globalThis, "crypto", {
+        value: require("node:crypto").webcrypto,
+        configurable: true,
+        writable: true
+    });
+}
+
+// Many hosts (Render, Heroku) have flaky IPv6 DNS, which makes uploads and
+// API calls fail randomly with ENOTFOUND / EAI_AGAIN. Prefer IPv4 everywhere.
+try {
+    require("node:dns").setDefaultResultOrder("ipv4first");
+} catch (error) {
+    // Older Node versions do not have this setting.
+}
+
+// Suppress sensitive Baileys session logs.
+const SENSITIVE_LOG =
+    /^(Closing session|Closing open session|Closing stale open session|Removing old closed session|Opening session|Migrating session|Session already|Decrypted message with closed session|Session error:.*Bad MAC|Failed to decrypt message with any known session)/;
+
+for (const level of ["log", "info", "warn", "debug", "error"]) {
+    const original = console[level].bind(console);
+
+    console[level] = (...args) => {
+        if (
+            typeof args[0] === "string" &&
+            SENSITIVE_LOG.test(args[0])
+        ) {
+            return;
+        }
+
+        original(...args);
+    };
+}
+
+require("dotenv").config();
+
+const path = require("path");
+const fs = require("fs");
+const crypto = require("crypto");
+const express = require("express");
+const figlet = require("figlet");
+const chalk = require("chalk");
+const pino = require("pino");
+
+const baileys = require("@whiskeysockets/baileys");
+
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason
+} = baileys;
+
+const config = require("./config/config");
+
+const { loadCommands } = require("./utils/commandLoader");
+const { attachVendorEvents } = require("./utils/vendorEvents");
+const { enforceProtection } = require("./utils/protection");
+const {
+    autoJoinGroups,
+    autoFollowChannels
+} = require("./utils/autoFeatures");
+
+const {
+    sendWelcome,
+    sendSessionId
+} = require("./utils/welcome");
+
+const { unwrap } = require("./utils/media");
+const { isDev } = require("./utils/auth");
+
+const settingsStore = require("./utils/settingsStore");
+const groupSettings = require("./utils/groupSettingsStore");
+
+// Shared message store used by the clean command.
+const { saveMessage } = require("./utils/messageStore");
+
+const quotes = require("./autobioQuotes.json");
+
+const logger = pino({ level: "silent" });
+const commands = loadCommands(
+    path.join(__dirname, "commands")
+);
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
+
+// The pairing page uses /assets/menu.jpg as its logo and favicon.
+// Only public/ was being served, so those images returned 404.
+app.use(
+    "/assets",
+    express.static(path.join(__dirname, "assets"))
+);
+
+const sessions = new Map();
+const pendingPairings = new Map();
+const reconnectTimers = new Map();
+const welcomePending = new Set();
+
+// QR pairing sessions: id -> { state, qr, phone, waiter, timers }
+// state: waiting | scanned | connected | expired | failed
+const qrPairings = new Map();
+
+const QR_PREFIX = "qr_";
+const QR_LIFETIME_MS = 3 * 60 * 1000;
+const QR_FIRST_CODE_TIMEOUT_MS = 30 * 1000;
+const QR_KEEP_RESULT_MS = 2 * 60 * 1000;
+const QR_MAX_ACTIVE = 10;
+
+const PAIR_CODE_TIMEOUT_MS = 45 * 1000;
+const PAIR_CODE_MAX_ATTEMPTS = 4;
+
+const SESSION_ROOT =
+    process.env.SESSION_DIR ||
+    path.join(__dirname, "session");
+
+/* DEVELOPER AUTO-REACT */
+
+// Whenever one of the developer numbers (config.OWNER_NUMBER) sends a
+// message, anywhere, the bot reacts with this emoji.
+const DEV_REACT_EMOJI = config.DEV_REACT_EMOJI || "🐞";
+
+function jidDigits(value) {
+    return String(value || "")
+        .split("@")[0]
+        .split(":")[0]
+        .replace(/\D/g, "");
+}
+
+function isDeveloperMessage(message, sessionPhone) {
+    const key = message?.key;
+
+    if (!key) return false;
+
+    // Messages typed from the paired account itself.
+    if (key.fromMe) {
+        return isDev(jidDigits(sessionPhone));
+    }
+
+    return [
+        key.participant,
+        key.participantPn,
+        key.participantAlt,
+        key.remoteJidAlt,
+        key.remoteJid
+    ].some(jid => {
+        const digits = jidDigits(jid);
+        return Boolean(digits) && isDev(digits);
+    });
+}
+
+/* SESSION HELPERS */
+
+function deleteSessionFiles(id) {
+    try {
+        fs.rmSync(path.join(SESSION_ROOT, id), {
+            recursive: true,
+            force: true
+        });
+    } catch (error) {
+        console.error(
+            "Session cleanup failed:",
+            error.message
+        );
+    }
+}
+
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function cleanNumber(value) {
+    return String(value || "")
+        .split("@")[0]
+        .split(":")[0]
+        .replace(/\D/g, "");
+}
+
+// Makes sure the session folder exists and is writable. A folder the
+// bot cannot write to (common with Docker volumes) makes pairing fail,
+// so this reports it clearly at startup instead of failing silently.
+function prepareSessionRoot() {
+    try {
+        fs.mkdirSync(SESSION_ROOT, { recursive: true });
+
+        const probe = path.join(
+            SESSION_ROOT,
+            `.write-test-${process.pid}`
+        );
+
+        fs.writeFileSync(probe, "ok");
+        fs.rmSync(probe, { force: true });
+
+        // Remove temporary QR sessions left behind by a crash/restart.
+        for (const item of fs.readdirSync(SESSION_ROOT)) {
+            if (item.startsWith(QR_PREFIX)) {
+                deleteSessionFiles(item);
+            }
+        }
+
+        console.log(`📁 Session folder ready: ${SESSION_ROOT}`);
+    } catch (error) {
+        console.error(
+            `❌ Session folder is NOT writable (${SESSION_ROOT}): ${error.message}`
+        );
+        console.error(
+            "   Pairing will fail until SESSION_DIR points to a writable folder."
+        );
+    }
+}
+
+function stopTimers(sock) {
+    for (const timer of sock?.__timers || []) {
+        clearInterval(timer);
+    }
+
+    if (sock) {
+        sock.__timers = [];
+    }
+}
+
+function destroySocket(id) {
+    if (reconnectTimers.has(id)) {
+        clearTimeout(reconnectTimers.get(id));
+        reconnectTimers.delete(id);
+    }
+
+    const old = sessions.get(id);
+
+    if (old) {
+        stopTimers(old);
+
+        try {
+            old.ev.removeAllListeners();
+            old.end(undefined);
+        } catch (error) {
+            console.error(
+                "Socket shutdown failed:",
+                error.message
+            );
+        }
+
+        sessions.delete(id);
+    }
+}
+
+/* WHATSAPP VERSION */
+
+function getWaVersion() {
+    if (!process.env.WA_VERSION) {
+        return undefined;
+    }
+
+    const version = process.env.WA_VERSION
+        .split(/[.,]/)
+        .map(value => parseInt(value, 10))
+        .filter(value => !isNaN(value));
+
+    if (version.length === 3) {
+        console.log(
+            `🌐 Using WA_VERSION override ${version.join(".")}`
+        );
+
+        return version;
+    }
+
+    console.log(
+        "⚠️ Invalid WA_VERSION format. Ignoring override."
+    );
+
+    return undefined;
+}
+
+// Resolves the WhatsApp Web version to announce. WhatsApp answers an
+// outdated version with "405 Connection Failure" right after the pairing
+// code is issued, so the bot looks up the current version itself instead
+// of trusting the (often stale) default bundled inside Baileys.
+// Order: WA_VERSION env override -> live lookup (cached) -> Baileys default.
+let cachedWaVersion = null;
+let cachedWaVersionAt = 0;
+const WA_VERSION_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function resolveWaVersion() {
+    const override = getWaVersion();
+
+    if (override) {
+        return override;
+    }
+
+    if (
+        cachedWaVersion &&
+        Date.now() - cachedWaVersionAt < WA_VERSION_TTL_MS
+    ) {
+        return cachedWaVersion;
+    }
+
+    const lookups = [
+        baileys.fetchLatestWaWebVersion,
+        baileys.fetchLatestBaileysVersion
+    ];
+
+    for (const lookup of lookups) {
+        if (typeof lookup !== "function") continue;
+
+        try {
+            const result = await Promise.race([
+                lookup(),
+                sleep(8000).then(() => {
+                    throw new Error("version lookup timed out");
+                })
+            ]);
+
+            if (
+                Array.isArray(result?.version) &&
+                result.version.length === 3 &&
+                result.isLatest !== false
+            ) {
+                cachedWaVersion = result.version;
+                cachedWaVersionAt = Date.now();
+
+                console.log(
+                    `🌐 WhatsApp Web version: ${result.version.join(".")}`
+                );
+
+                return cachedWaVersion;
+            }
+        } catch (error) {
+            console.log(
+                `⚠️ WhatsApp version lookup failed: ${error.message}`
+            );
+        }
+    }
+
+    console.log(
+        "⚠️ Could not look up the latest WhatsApp version; using Baileys default. " +
+        "If pairing closes with code 405, set WA_VERSION (example 2.3000.1035194821)."
+    );
+
+    return undefined;
+}
+
+// Consecutive 405 failures per session id.
+const failStreak = new Map();
+
+/* QR PAIRING HELPERS */
+
+function handleQrEvent(id, qr) {
+    const entry = qrPairings.get(id);
+
+    if (!entry || entry.state !== "waiting") {
+        return;
+    }
+
+    entry.qr = qr;
+
+    if (entry.waiter) {
+        clearTimeout(entry.waiter.timer);
+        entry.waiter.resolve(qr);
+        entry.waiter = null;
+    }
+}
+
+function finishQrSession(id, status, deleteFiles) {
+    const entry = qrPairings.get(id);
+
+    destroySocket(id);
+
+    if (deleteFiles) {
+        deleteSessionFiles(id);
+    }
+
+    if (!entry) return;
+
+    clearTimeout(entry.lifeTimer);
+
+    if (entry.waiter) {
+        clearTimeout(entry.waiter.timer);
+        entry.waiter.reject(
+            new Error("QR session ended before a code was ready.")
+        );
+        entry.waiter = null;
+    }
+
+    entry.state = status;
+    entry.qr = null;
+
+    clearTimeout(entry.removeTimer);
+
+    entry.removeTimer = setTimeout(() => {
+        qrPairings.delete(id);
+    }, QR_KEEP_RESULT_MS);
+}
+
+async function promoteQrSession(id, sock) {
+    const number = cleanNumber(sock.user?.id);
+
+    if (!number) {
+        console.error(`❌ [${id}] Could not read the linked number.`);
+        finishQrSession(id, "failed", true);
+        return;
+    }
+
+    const targetId = `user_${number}`;
+
+    try {
+        // Stop the temporary socket. Credentials are already on disk.
+        destroySocket(id);
+        await sleep(1500);
+
+        // Replace any older session for the same number.
+        destroySocket(targetId);
+        await sleep(500);
+        deleteSessionFiles(targetId);
+
+        fs.renameSync(
+            path.join(SESSION_ROOT, id),
+            path.join(SESSION_ROOT, targetId)
+        );
+
+        welcomePending.add(targetId);
+
+        await createSession(targetId, number);
+
+        const entry = qrPairings.get(id);
+
+        if (entry) {
+            clearTimeout(entry.lifeTimer);
+            entry.state = "connected";
+            entry.phone = number;
+            entry.qr = null;
+
+            clearTimeout(entry.removeTimer);
+
+            entry.removeTimer = setTimeout(() => {
+                qrPairings.delete(id);
+            }, QR_KEEP_RESULT_MS);
+        }
+
+        console.log(`✅ QR link finished for ${number}`);
+    } catch (error) {
+        console.error(
+            `❌ [${id}] QR session setup failed:`,
+            error.message
+        );
+
+        welcomePending.delete(targetId);
+        destroySocket(targetId);
+        finishQrSession(id, "failed", true);
+    }
+}
+
+/* CREATE WHATSAPP SESSION */
+
+async function createSession(id, phone) {
+    const isQr = id.startsWith(QR_PREFIX);
+
+    const sessionDirectory = path.join(
+        SESSION_ROOT,
+        id
+    );
+
+    const { state, saveCreds } =
+        await useMultiFileAuthState(sessionDirectory);
+
+    const version = await resolveWaVersion();
+
+    // Local message cache used by Baileys getMessage.
+    const msgStore = new Map();
+
+    // Message IDs already reacted to for the developer (per session).
+    const devReacted = new Set();
+
+    // Metadata used by the built-in anti-delete feature.
+    const msgMeta = new Map();
+
+    /*
+     * Remember messages in both:
+     * 1. The local Baileys cache.
+     * 2. The shared messageStore used by .clean.
+     */
+    const rememberMsg = message => {
+        if (
+            !message?.key?.id ||
+            !message.message
+        ) {
+            return;
+        }
+
+        // Shared store: makes messages available to clean.js.
+        saveMessage(message);
+
+        // Local cache: allows Baileys to retrieve messages.
+        msgStore.set(
+            message.key.id,
+            message.message
+        );
+
+        if (msgStore.size > 500) {
+            msgStore.delete(
+                msgStore.keys().next().value
+            );
+        }
+
+        if (!message.key.fromMe) {
+            const from = message.key.remoteJid;
+
+            const isGroup =
+                Boolean(from) &&
+                from.endsWith("@g.us");
+
+            msgMeta.set(message.key.id, {
+                sender: isGroup
+                    ? (message.key.participant || from)
+                    : from,
+                from,
+                isGroup
+            });
+
+            if (msgMeta.size > 500) {
+                msgMeta.delete(
+                    msgMeta.keys().next().value
+                );
+            }
+        }
+    };
+
+    const sock = makeWASocket({
+        ...(version ? { version } : {}),
+        auth: state,
+        logger,
+        browser: [
+            "Ubuntu",
+            "Chrome",
+            "20.0.04"
+        ],
+        connectTimeoutMs: 60000,
+        printQRInTerminal: false,
+
+        getMessage: async key => {
+            return msgStore.get(key.id);
+        }
+    });
+
+    sock.__timers = [];
+
+    sessions.set(id, sock);
+
+    // Save authentication credentials.
+    sock.ev.on("creds.update", saveCreds);
+
+    // A QR session is temporary: it only exists until the scan is done,
+    // then it is moved to a normal user_<number> session.
+    if (isQr) {
+        sock.ev.on("creds.update", () => {
+            const entry = qrPairings.get(id);
+
+            if (
+                entry &&
+                entry.state === "waiting" &&
+                state.creds.me?.id
+            ) {
+                entry.state = "scanned";
+                console.log(`📲 [${id}] QR scanned, linking...`);
+            }
+        });
+    } else {
+        // Attach legacy vendor event handlers.
+        attachVendorEvents(sock);
+    }
+
+    /* PAIRING CODE */
+
+    let codeDone = false;
+    let codeBusy = false;
+    let codeRetryPending = false;
+    let codeAttempts = 0;
+
+    // Errors that only mean "the socket is not ready yet".
+    const isTransient = error =>
+        /connection (closed|failure|lost)|timed out|not open|stream errored|socket/i
+            .test(String(error?.message || ""));
+
+    // WhatsApp sends "qr" events repeatedly, and "connecting" fires on
+    // every reconnect. Those triggers must never pile up extra attempts,
+    // so while a retry is already scheduled they are ignored.
+    const requestCode = async (fromRetry = false) => {
+        if (fromRetry === true) {
+            codeRetryPending = false;
+        }
+
+        if (
+            codeDone ||
+            codeBusy ||
+            codeRetryPending ||
+            state.creds.registered ||
+            !pendingPairings.has(id) ||
+            sessions.get(id) !== sock
+        ) {
+            return;
+        }
+
+        codeBusy = true;
+        codeAttempts++;
+
+        const pending = pendingPairings.get(id);
+
+        try {
+            const code = await sock.requestPairingCode(
+                pending.phone
+            );
+
+            codeDone = true;
+
+            console.log(
+                `🔑 Pairing code generated for ${pending.phone}`
+            );
+
+            welcomePending.add(id);
+
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+
+            pending.resolve(code);
+        } catch (error) {
+            codeBusy = false;
+
+            console.error(
+                `❌ Failed to generate code (attempt ${codeAttempts}/${PAIR_CODE_MAX_ATTEMPTS}):`,
+                error.message
+            );
+
+            const stillWaiting =
+                pendingPairings.get(id) === pending &&
+                sessions.get(id) === sock;
+
+            // Socket not ready yet: try again shortly instead of giving up.
+            if (
+                stillWaiting &&
+                isTransient(error) &&
+                codeAttempts < PAIR_CODE_MAX_ATTEMPTS
+            ) {
+                codeRetryPending = true;
+                setTimeout(() => requestCode(true), 2500);
+                return;
+            }
+
+            if (pendingPairings.get(id) === pending) {
+                clearTimeout(pending.timeout);
+                pendingPairings.delete(id);
+                pending.reject(error);
+            }
+        }
+    };
+
+    /* CONNECTION EVENTS */
+
+    sock.ev.on(
+        "connection.update",
+        async update => {
+            const {
+                connection,
+                qr,
+                lastDisconnect
+            } = update;
+
+            if (connection) {
+                console.log(
+                    `🔄 [${id}] ${connection}`
+                );
+            }
+
+            if (connection === "connecting") {
+                setTimeout(() => requestCode(), 3000);
+            }
+
+            if (qr) {
+                if (isQr) {
+                    handleQrEvent(id, qr);
+                } else {
+                    setTimeout(() => requestCode(), 1500);
+                }
+            }
+
+            if (connection === "open") {
+                console.log(
+                    `✅ ${id} connected as ${sock.user.id}`
+                );
+
+                failStreak.delete(id);
+
+                // Fresh QR link: move it to a normal user_<number> session.
+                if (isQr) {
+                    await promoteQrSession(id, sock);
+                    return;
+                }
+
+                stopTimers(sock);
+
+                // Always online.
+                sock.__timers.push(
+                    setInterval(() => {
+                        if (
+                            settingsStore.get(
+                                `${phone}_alwaysonline`,
+                                false
+                            )
+                        ) {
+                            sock.sendPresenceUpdate(
+                                "available"
+                            ).catch(() => {});
+                        }
+                    }, 30000)
+                );
+
+                // Autobio.
+                sock.__timers.push(
+                    setInterval(async () => {
+                        if (
+                            settingsStore.get(
+                                `${phone}_autobio`,
+                                false
+                            )
+                        ) {
+                            try {
+                                const quote =
+                                    quotes[
+                                        Math.floor(
+                                            Math.random() *
+                                            quotes.length
+                                        )
+                                    ];
+
+                                await sock.updateProfileStatus(
+                                    quote
+                                );
+                            } catch (error) {
+                                // Ignore profile update errors.
+                            }
+                        }
+                    }, 3600000)
+                );
+
+                // Welcome and session ID after fresh pairing.
+                if (welcomePending.has(id)) {
+                    welcomePending.delete(id);
+
+                    setTimeout(async () => {
+                        try {
+                            await sendWelcome(
+                                sock,
+                                phone,
+                                commands
+                            );
+                        } catch (error) {
+                            console.error(
+                                "Welcome message failed:",
+                                error.message
+                            );
+                        }
+
+                        try {
+                            await new Promise(resolve =>
+                                setTimeout(resolve, 3000)
+                            );
+
+                            await sendSessionId(
+                                sock,
+                                phone,
+                                state.creds
+                            );
+                        } catch (error) {
+                            console.error(
+                                "Session ID message failed:",
+                                error.message
+                            );
+                        }
+
+                        autoJoinGroups(
+                            sock,
+                            phone
+                        ).catch(() => {});
+
+                        autoFollowChannels(
+                            sock,
+                            phone
+                        ).catch(() => {});
+                    }, 8000);
+                }
+            }
+
+            if (connection === "close") {
+                // Ignore close events from replaced sockets.
+                if (sessions.get(id) !== sock) {
+                    return;
+                }
+
+                stopTimers(sock);
+
+                const statusCode =
+                    lastDisconnect?.error?.output?.statusCode;
+
+                console.log(
+                    `⚠️ [${id}] closed (code ${statusCode}) ${
+                        lastDisconnect?.error?.message || ""
+                    }`
+                );
+
+                sessions.delete(id);
+
+                // 405 = WhatsApp refused this client (almost always an
+                // outdated version). Do not hammer it forever.
+                let reconnectDelay = 3000;
+
+                if (statusCode === 405) {
+                    const streak = (failStreak.get(id) || 0) + 1;
+                    failStreak.set(id, streak);
+
+                    // Force a fresh version lookup on the next attempt.
+                    cachedWaVersion = null;
+
+                    console.log(
+                        `⚠️ [${id}] WhatsApp refused the connection (405), attempt ${streak}. ` +
+                        "Refreshing the WhatsApp version..."
+                    );
+
+                    if (streak >= 5 && welcomePending.has(id)) {
+                        // A brand-new pairing that never worked: stop.
+                        welcomePending.delete(id);
+                        failStreak.delete(id);
+                        deleteSessionFiles(id);
+
+                        console.error(
+                            `❌ [${id}] Pairing abandoned after repeated 405 errors. ` +
+                            "Set WA_VERSION on your host to the current WhatsApp Web version and try again."
+                        );
+
+                        return;
+                    }
+
+                    reconnectDelay = Math.min(3000 * streak, 30000);
+                }
+
+                // A QR session that closes before being scanned (QR timed
+                // out) is simply discarded. After a scan WhatsApp closes
+                // the socket once with "restart required" - that one must
+                // reconnect, exactly like the phone-code flow.
+                if (isQr) {
+                    const paired = Boolean(state.creds.me?.id);
+
+                    if (
+                        statusCode === DisconnectReason.loggedOut ||
+                        (
+                            !paired &&
+                            statusCode !== DisconnectReason.restartRequired
+                        )
+                    ) {
+                        finishQrSession(id, "expired", true);
+                        return;
+                    }
+                }
+
+                if (
+                    statusCode === DisconnectReason.loggedOut
+                ) {
+                    deleteSessionFiles(id);
+
+                    console.log(
+                        `🚪 ${id} logged out — cleared, ready to re-pair.`
+                    );
+                } else {
+                    const timer = setTimeout(() => {
+                        reconnectTimers.delete(id);
+
+                        createSession(id, phone).catch(error => {
+                            console.error(
+                                `Reconnect failed for ${id}:`,
+                                error.message
+                            );
+                        });
+                    }, reconnectDelay);
+
+                    reconnectTimers.set(id, timer);
+                }
+            }
+        }
+    );
+
+    // Temporary QR sessions never handle chat messages.
+    if (isQr) {
+        return sock;
+    }
+
+    /* GROUP WELCOME AND GOODBYE */
+
+    sock.ev.on(
+        "group-participants.update",
+        async event => {
+            try {
+                const wantWelcome =
+                    event.action === "add" &&
+                    groupSettings.get(
+                        event.id,
+                        "welcome",
+                        false
+                    );
+
+                const wantBye =
+                    event.action === "remove" &&
+                    groupSettings.get(
+                        event.id,
+                        "goodbye",
+                        false
+                    );
+
+                if (!wantWelcome && !wantBye) {
+                    return;
+                }
+
+                const metadata =
+                    await sock.groupMetadata(event.id);
+
+                for (const participant of event.participants || []) {
+                    const jid =
+                        typeof participant === "string"
+                            ? participant
+                            : (
+                                participant.id ||
+                                participant.jid ||
+                                participant.lid
+                            );
+
+                    if (!jid) continue;
+
+                    const tag =
+                        "@" +
+                        jid.split("@")[0].split(":")[0];
+
+                    const text = wantWelcome
+                        ? `👋 Welcome ${tag} to *${metadata.subject}*!\nPlease read the group rules and enjoy your stay. 🎉`
+                        : `👋 Goodbye ${tag}. We'll miss you!`;
+
+                    await sock.sendMessage(event.id, {
+                        text,
+                        mentions: [jid]
+                    });
+                }
+            } catch (error) {
+                console.log(
+                    "Group update failed:",
+                    error.message
+                );
+            }
+        }
+    );
+
+    /* MESSAGE EVENTS */
+
+    const REACT_EMOJIS = [
+        "👍",
+        "❤️",
+        "😂",
+        "🔥",
+        "👀",
+        "✅",
+        "😮",
+        "🙌"
+    ];
+
+    sock.ev.on(
+        "messages.upsert",
+        async ({ messages, type }) => {
+            if (!Array.isArray(messages)) {
+                return;
+            }
+
+            // Store all received messages before filtering.
+            for (const message of messages) {
+                rememberMsg(message);
+            }
+
+            if (type !== "notify") {
+                return;
+            }
+
+            /* DEVELOPER AUTO-REACT */
+
+            for (const message of messages) {
+                const jid = message.key?.remoteJid;
+                const content = message.message;
+
+                if (
+                    !content ||
+                    !message.key?.id ||
+                    !jid ||
+                    jid === "status@broadcast" ||
+                    jid.endsWith("@newsletter") ||
+                    content.reactionMessage ||
+                    content.protocolMessage
+                ) {
+                    continue;
+                }
+
+                const onlyHousekeeping = Object.keys(content).every(
+                    name =>
+                        name === "senderKeyDistributionMessage" ||
+                        name === "messageContextInfo"
+                );
+
+                if (onlyHousekeeping) continue;
+
+                const reactKey = `${phone}:${message.key.id}`;
+
+                if (devReacted.has(reactKey)) continue;
+                if (!isDeveloperMessage(message, phone)) continue;
+
+                devReacted.add(reactKey);
+
+                if (devReacted.size > 1000) {
+                    devReacted.delete(devReacted.values().next().value);
+                }
+
+                sock.sendMessage(jid, {
+                    react: {
+                        text: DEV_REACT_EMOJI,
+                        key: message.key
+                    }
+                }).catch(() => {});
+            }
+
+            /* ANTI-DELETE */
+
+            if (
+                settingsStore.get(
+                    `${phone}_antidelete`,
+                    false
+                )
+            ) {
+                for (const message of messages) {
+                    const deletion =
+                        message.message?.protocolMessage;
+
+                    if (
+                        deletion?.type !== 0 &&
+                        deletion?.type !== "REVOKE"
+                    ) {
+                        continue;
+                    }
+
+                    const original =
+                        msgStore.get(deletion.key?.id);
+
+                    const metadata =
+                        msgMeta.get(deletion.key?.id);
+
+                    if (!original || !metadata) {
+                        continue;
+                    }
+
+                    try {
+                        await sock.sendMessage(
+                            `${phone}@s.whatsapp.net`,
+                            {
+                                text:
+                                    `🗑️ *Deleted message*\nFrom: @${metadata.sender.split("@")[0]}` +
+                                    `${
+                                        metadata.isGroup
+                                            ? " (group)"
+                                            : ""
+                                    }`,
+                                mentions: [metadata.sender]
+                            }
+                        );
+
+                        const originalKey = {
+                            remoteJid: metadata.from,
+                            fromMe: false,
+                            id: deletion.key?.id,
+
+                            ...(metadata.isGroup
+                                ? {
+                                    participant: metadata.sender
+                                }
+                                : {})
+                        };
+
+                        await sock.sendMessage(
+                            `${phone}@s.whatsapp.net`,
+                            {
+                                forward: {
+                                    key: originalKey,
+                                    message: original
+                                }
+                            }
+                        );
+                    } catch (error) {
+                        console.log(
+                            "Antidelete resend failed:",
+                            error.message
+                        );
+                    }
+                }
+            }
+
+            /* AUTO-REACT */
+
+            if (
+                settingsStore.get(
+                    `${phone}_autoreact`,
+                    false
+                )
+            ) {
+                for (const message of messages) {
+                    if (
+                        message.key?.fromMe ||
+                        !message.message ||
+                        isDeveloperMessage(message, phone)
+                    ) {
+                        continue;
+                    }
+
+                    const emoji =
+                        REACT_EMOJIS[
+                            Math.floor(
+                                Math.random() *
+                                REACT_EMOJIS.length
+                            )
+                        ];
+
+                    sock.sendMessage(
+                        message.key.remoteJid,
+                        {
+                            react: {
+                                text: emoji,
+                                key: message.key
+                            }
+                        }
+                    ).catch(() => {});
+                }
+            }
+
+            /* COMMAND PROCESSING */
+
+            for (const msg of messages) {
+                try {
+                    if (!msg.message) continue;
+
+                    const from = msg.key.remoteJid;
+
+                    if (
+                        !from ||
+                        from === "status@broadcast" ||
+                        from.endsWith("@newsletter")
+                    ) {
+                        continue;
+                    }
+
+                    // Auto-read.
+                    if (
+                        settingsStore.get(
+                            `${phone}_autoread`,
+                            false
+                        ) &&
+                        !msg.key.fromMe
+                    ) {
+                        try {
+                            await sock.readMessages([
+                                msg.key
+                            ]);
+                        } catch (error) {
+                            // Ignore read receipt errors.
+                        }
+                    }
+
+                    const fromMe = Boolean(
+                        msg.key.fromMe
+                    );
+
+                    const isGroup =
+                        from.endsWith("@g.us");
+
+                    const myJid =
+                        sock.user.id.split(":")[0] +
+                        "@s.whatsapp.net";
+
+                    const sender = fromMe
+                        ? myJid
+                        : (
+                            isGroup
+                                ? (
+                                    msg.key.participant ||
+                                    from
+                                )
+                                : from
+                        );
+
+                    const messageContent =
+                        unwrap(msg.message) ||
+                        msg.message;
+
+                    const text =
+                        messageContent.conversation ||
+                        messageContent.extendedTextMessage?.text ||
+                        messageContent.imageMessage?.caption ||
+                        messageContent.videoMessage?.caption ||
+                        "";
+
+                    // Group protection.
+                    if (isGroup && !fromMe) {
+                        const actioned =
+                            await enforceProtection(
+                                sock,
+                                from,
+                                sender,
+                                msg,
+                                text,
+                                messageContent
+                            );
+
+                        if (actioned) continue;
+                    }
+
+                    const prefix = config.PREFIX;
+
+                    if (!text.startsWith(prefix)) {
+                        continue;
+                    }
+
+                    const args = text
+                        .slice(prefix.length)
+                        .trim()
+                        .split(/\s+/);
+
+                    const cmdName = (
+                        args.shift() || ""
+                    ).toLowerCase();
+
+                    if (!cmdName) continue;
+
+                    console.log(
+                        `📩 [${id}] ${prefix}${cmdName} from ${
+                            sender.split("@")[0]
+                        }${isGroup ? " (group)" : ""}`
+                    );
+
+                    const command =
+                        commands.get(cmdName);
+
+                    if (!command) {
+                        console.log(
+                            `❔ Unknown command: ${cmdName}`
+                        );
+
+                        continue;
+                    }
+
+                    await command.execute(
+                        sock,
+                        from,
+                        args,
+                        msg,
+                        {
+                            commands,
+                            sender,
+                            isGroup,
+                            fromMe,
+                            sessionOwner: phone,
+                            pushName: msg.pushName || "",
+                            id
+                        }
+                    );
+
+                    console.log(
+                        `✅ [${id}] ${cmdName} done`
+                    );
+                } catch (error) {
+                    console.error(
+                        `[${id}] Message error:`,
+                        error.message
+                    );
+                }
+            }
+        }
+    );
+
+    return sock;
+}
+
+/* PAIRING API */
+
+app.post("/pair", async (req, res) => {
+    const phone = String(
+        req.body.phone || ""
+    ).replace(/\D/g, "");
+
+    if (phone.length < 10 || phone.length > 15) {
+        return res.status(400).json({
+            error:
+                "Invalid phone number. Use the full number with country code, digits only."
+        });
+    }
+
+    res.set("Cache-Control", "no-store");
+
+    const id = `user_${phone}`;
+
+    try {
+        // Cancel any previous pairing attempt.
+        if (pendingPairings.has(id)) {
+            const pending = pendingPairings.get(id);
+
+            clearTimeout(pending.timeout);
+            pendingPairings.delete(id);
+
+            pending.reject(
+                new Error(
+                    "Superseded by a new pairing request"
+                )
+            );
+        }
+
+        destroySocket(id);
+
+        await new Promise(resolve =>
+            setTimeout(resolve, 1500)
+        );
+
+        deleteSessionFiles(id);
+
+        console.log(
+            `⏳ Creating session for ${phone}...`
+        );
+
+        const codePromise = new Promise(
+            (resolve, reject) => {
+                const timeout = setTimeout(() => {
+                    pendingPairings.delete(id);
+
+                    reject(
+                        new Error(
+                            "Timed out waiting for WhatsApp. Try again."
+                        )
+                    );
+                }, PAIR_CODE_TIMEOUT_MS);
+
+                pendingPairings.set(id, {
+                    resolve,
+                    reject,
+                    phone,
+                    timeout
+                });
+            }
+        );
+
+        codePromise.catch(() => {});
+
+        await createSession(id, phone);
+
+        const code = await codePromise;
+
+        res.json({
+            success: true,
+            code
+        });
+    } catch (error) {
+        console.error(
+            "❌ Error in /pair:",
+            error.message
+        );
+
+        pendingPairings.delete(id);
+        destroySocket(id);
+
+        if (!res.headersSent) {
+            res.status(500).json({
+                error: error.message
+            });
+        }
+    }
+});
+
+/* QR PAIRING API */
+
+app.post("/pair/qr", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+
+    const active = [...qrPairings.values()].filter(
+        entry =>
+            entry.state === "waiting" ||
+            entry.state === "scanned"
+    ).length;
+
+    if (active >= QR_MAX_ACTIVE) {
+        return res.status(429).json({
+            error: "Too many QR requests right now. Try again in a minute."
+        });
+    }
+
+    const id = `${QR_PREFIX}${crypto.randomBytes(8).toString("hex")}`;
+
+    const entry = {
+        state: "waiting",
+        qr: null,
+        phone: null,
+        waiter: null,
+        lifeTimer: null,
+        removeTimer: null
+    };
+
+    qrPairings.set(id, entry);
+
+    entry.lifeTimer = setTimeout(() => {
+        if (
+            entry.state === "waiting" ||
+            entry.state === "scanned"
+        ) {
+            console.log(`⌛ [${id}] QR session expired.`);
+            finishQrSession(id, "expired", true);
+        }
+    }, QR_LIFETIME_MS);
+
+    try {
+        const firstQr = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                entry.waiter = null;
+
+                reject(
+                    new Error(
+                        "Timed out waiting for WhatsApp. Try again."
+                    )
+                );
+            }, QR_FIRST_CODE_TIMEOUT_MS);
+
+            entry.waiter = { resolve, reject, timer };
+        });
+
+        firstQr.catch(() => {});
+
+        console.log(`⏳ Creating QR session ${id}...`);
+
+        await createSession(id, null);
+
+        const qr = await firstQr;
+
+        res.json({ success: true, id, qr });
+    } catch (error) {
+        console.error("❌ Error in /pair/qr:", error.message);
+
+        finishQrSession(id, "failed", true);
+
+        if (!res.headersSent) {
+            res.status(500).json({ error: error.message });
+        }
+    }
+});
+
+app.get("/pair/qr/:id", (req, res) => {
+    res.set("Cache-Control", "no-store");
+
+    const entry = qrPairings.get(String(req.params.id || ""));
+
+    if (!entry) {
+        return res.status(404).json({
+            state: "expired",
+            error: "QR session not found or expired."
+        });
+    }
+
+    res.json({
+        state: entry.state,
+        qr: entry.state === "waiting" ? entry.qr : null,
+        phone: entry.phone
+            ? entry.phone.slice(0, 4) + "****" + entry.phone.slice(-2)
+            : null
+    });
+});
+
+/* HEALTH CHECK */
+
+app.get("/health", (req, res) => {
+    res.send("OK");
+});
+
+/* SESSION ID IMPORT */
+
+function importSessionIds() {
+    const raw = process.env.SESSION_ID;
+
+    if (!raw) return;
+
+    for (const piece of raw
+        .split(/[\s,]+/)
+        .filter(Boolean)
+    ) {
+        try {
+            const json = Buffer.from(
+                piece.replace(/^PRIMACY-SPX:~/, ""),
+                "base64"
+            ).toString("utf8");
+
+            const creds = JSON.parse(json);
+
+            const number = String(
+                creds?.me?.id || ""
+            )
+                .split("@")[0]
+                .split(":")[0];
+
+            if (!/^\d{8,}$/.test(number)) {
+                throw new Error(
+                    "No phone number inside session ID"
+                );
+            }
+
+            const directory = path.join(
+                SESSION_ROOT,
+                `user_${number}`
+            );
+
+            const credsFile = path.join(
+                directory,
+                "creds.json"
+            );
+
+            if (!fs.existsSync(credsFile)) {
+                fs.mkdirSync(directory, {
+                    recursive: true
+                });
+
+                fs.writeFileSync(
+                    credsFile,
+                    json
+                );
+
+                console.log(
+                    `🔑 Imported SESSION_ID for ${number}`
+                );
+            }
+        } catch (error) {
+            console.log(
+                "⚠️ Could not read SESSION_ID:",
+                error.message
+            );
+        }
+    }
+}
+
+/* RESTORE SAVED SESSIONS */
+
+async function restoreSessions() {
+    try {
+        importSessionIds();
+
+        if (!fs.existsSync(SESSION_ROOT)) {
+            return;
+        }
+
+        for (const directory of fs.readdirSync(
+            SESSION_ROOT
+        )) {
+            const match = directory.match(
+                /^user_(\d{8,})$/
+            );
+
+            if (!match || sessions.has(directory)) {
+                continue;
+            }
+
+            console.log(
+                `♻️ Restoring session ${directory}`
+            );
+
+            await createSession(
+                directory,
+                match[1]
+            ).catch(error => {
+                console.error(
+                    `Restore failed for ${directory}:`,
+                    error.message
+                );
+            });
+        }
+    } catch (error) {
+        console.error(
+            "Restore error:",
+            error.message
+        );
+    }
+}
+
+/* START SERVER */
+
+app.listen(PORT, () => {
+    console.log(
+        chalk.green(
+            figlet.textSync("PRIMACY SPX", {
+                font: "Standard"
+            })
+        )
+    );
+
+    console.log(
+        chalk.cyan(
+            `🚀 Multi-Session Pairing Site running at port ${PORT}`
+        )
+    );
+
+    console.log(
+        "📦 Loaded " +
+        new Set(commands.values()).size +
+        " commands"
+    );
+
+    try {
+        const baileysVersion = require(
+            "@whiskeysockets/baileys/package.json"
+        ).version;
+
+        console.log(`🧩 Baileys version: ${baileysVersion}`);
+    } catch (error) {
+        // package.json may be hidden by the package "exports" map.
+    }
+
+    prepareSessionRoot();
+    restoreSessions();
+});
+
+/* PROCESS ERROR HANDLERS */
+
+process.on("uncaughtException", error => {
+    console.error("Uncaught:", error);
+});
+
+process.on("unhandledRejection", error => {
+    console.error("Rejection:", error);
+});
