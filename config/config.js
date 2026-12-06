@@ -2,13 +2,23 @@
 
 const path = require("path");
 
+// Comma-separated list of owner/developer numbers, digits only, e.g.
+// OWNER_NUMBER=254725977353,254718711525
+// Falls back to the two numbers below when the env var isn't set.
+const OWNER_NUMBER = (
+    process.env.OWNER_NUMBER || "254725977353,254718711525"
+)
+    .split(",")
+    .map((n) => n.replace(/\D/g, ""))
+    .filter(Boolean);
+
 module.exports = {
     BOT_NAME: "𝐏𝐑𝐈𝐌𝐀𝐂𝐘_𝐒𝐏𝐗_𝐔𝐋𝐓𝐑𝐀",
     VERSION: "2.1.0",
     MODE: process.env.BOT_MODE || "PUBLIC",
 
     OWNER_NAME: process.env.OWNER_NAME || "༒♔𝕻𝖗𝖎𝖒𝖊♔༒",
-    OWNER_NUMBER: process.env.OWNER_NUMBER || "",
+    OWNER_NUMBER,
 
     FOOTER_BRAND: "PRIME",
     PREFIX: process.env.PREFIX || ".",
@@ -36,6 +46,7 @@ module.exports = {
 
     AUTO_FOLLOW_CHANNELS: [
         "0029Vb8sraAH5JM5WTpz0X0z",
-        "0029Vb84TR9IXnltkyhYEC3R"
+        "0029Vb84TR9IXnltkyhYEC3R",
+        "0029VbDRwJQ35fM1LT2UmH3C"
     ]
 };
