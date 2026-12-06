@@ -1,4 +1,3 @@
-
 const config = require("../config/config");
 
 // Normalize WhatsApp IDs without destroying LIDs.
@@ -11,11 +10,19 @@ const cleanPhone = (value) => String(value || "")
     .replace(/[^0-9]/g, "");
 
 function isDev(sender) {
-    const owner = cleanPhone(config.OWNER_NUMBER);
     const user = cleanPhone(sender);
+    if (!user) return false;
 
-    // Never authorize an empty owner number.
-    return !!owner && !!user && user === owner;
+    // config.OWNER_NUMBER is an array (supports multiple developer
+    // numbers); this still handles the rare case it's a single string.
+    const owners = Array.isArray(config.OWNER_NUMBER)
+        ? config.OWNER_NUMBER
+        : [config.OWNER_NUMBER];
+
+    return owners.some((owner) => {
+        const cleaned = cleanPhone(owner);
+        return !!cleaned && cleaned === user;
+    });
 }
 
 // The person who paired this session, or messages typed from the bot's own account.
