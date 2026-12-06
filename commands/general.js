@@ -26,14 +26,6 @@ function splitForSpeech(text, size = 180) {
 
 module.exports = [
     {
-        name: "owner", aliases: ["dev", "creator"],
-        async execute(sock, from, args, msg, extra = {}) {
-            await say(sock, from, msg, box("OWNERSHIP", [
-                `👑 *Developer:* ${config.OWNER_NAME}`, `📞 *Contact:* wa.me/${config.OWNER_NUMBER}`, `📱 *Session owner:* ${extra.sessionOwner || "Unknown"}`
-            ]));
-        }
-    },
-    {
         // Text to speech: the bot reads your text out loud as an audio message
         name: "say", aliases: ["voice"],
         async execute(sock, from, args, msg) {
