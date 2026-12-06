@@ -1,4 +1,3 @@
-
 "use strict";
 
 const axios = require("axios");
@@ -122,31 +121,119 @@ async function uploadToUguu(buffer, filename, mimetype) {
     return { url, host: "Uguu" };
 }
 
-async function uploadFile(buffer, filename, mimetype) {
-    const errors = [];
-
-    try {
-        return await uploadToCatbox(
-            buffer,
-            filename,
-            mimetype
-        );
-    } catch (error) {
-        errors.push(
-            `Catbox: ${error.response?.data || error.message}`
-        );
+async function uploadToTmpfiles(buffer, filename, mimetype) {
+    // tmpfiles.org accepts files up to 100 MB and keeps them for about an hour.
+    if (buffer.length > 100 * 1024 * 1024) {
+        throw new Error("tmpfiles.org only accepts files up to 100 MB.");
     }
 
+    const form = new FormData();
+
+    form.append("file", buffer, {
+        filename,
+        contentType: mimetype
+    });
+
+    const response = await axios.post(
+        "https://tmpfiles.org/api/v1/upload",
+        form,
+        {
+            headers: {
+                ...form.getHeaders(),
+                "User-Agent": "Mozilla/5.0 PRIMACY-SPX-ULTRA"
+            },
+            timeout: UPLOAD_TIMEOUT_MS,
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity
+        }
+    );
+
+    const page = String(response.data?.data?.url || "");
+
+    if (
+        response.data?.status !== "success" ||
+        !/^https?:\/\//i.test(page)
+    ) {
+        throw new Error("tmpfiles.org did not return a valid file URL.");
+    }
+
+    // The API returns a preview page. Adding /dl/ gives the direct file link.
+    const direct = page
+        .replace(/^http:\/\//i, "https://")
+        .replace(
+            /tmpfiles\.org\/(?!dl\/)/i,
+            "tmpfiles.org/dl/"
+        );
+
+    return {
+        url: direct,
+        host: "tmpfiles.org",
+        note: "This link expires after about 1 hour."
+    };
+}
+
+const NETWORK_ERROR_CODES = new Set([
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "ECONNABORTED",
+    "EAI_AGAIN",
+    "ENOTFOUND",
+    "ECONNREFUSED",
+    "EPIPE"
+]);
+
+// A single dropped connection or DNS hiccup should not fail the upload,
+// so network-level errors (no reply from the server at all) get one retry.
+async function withRetry(task) {
     try {
-        return await uploadToUguu(
-            buffer,
-            filename,
-            mimetype
-        );
+        return await task();
     } catch (error) {
-        errors.push(
-            `Uguu: ${error.response?.data?.message || error.response?.data || error.message}`
-        );
+        if (
+            error.response ||
+            !NETWORK_ERROR_CODES.has(error.code)
+        ) {
+            throw error;
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 1500));
+
+        return task();
+    }
+}
+
+function shortError(error) {
+    const detail =
+        error.response?.data?.message ||
+        (typeof error.response?.data === "string"
+            ? error.response.data
+            : "") ||
+        error.message ||
+        "Unknown error";
+
+    const status = error.response?.status
+        ? ` (HTTP ${error.response.status})`
+        : "";
+
+    return `${String(detail).replace(/\s+/g, " ").slice(0, 120)}${status}`;
+}
+
+async function uploadFile(buffer, filename, mimetype) {
+    const hosts = [
+        ["Catbox", uploadToCatbox],
+        ["Uguu", uploadToUguu],
+        ["tmpfiles.org", uploadToTmpfiles]
+    ];
+
+    const errors = [];
+
+    for (const [label, upload] of hosts) {
+        try {
+            return await withRetry(() =>
+                upload(buffer, filename, mimetype)
+            );
+        } catch (error) {
+            errors.push(`${label}: ${shortError(error)}`);
+        }
     }
 
     throw new Error(errors.join(" | "));
@@ -435,7 +522,8 @@ module.exports = [
                     sock,
                     from,
                     msg,
-                    `🔗 *Your link (${hosted.host}):*\n${hosted.url}`
+                    `🔗 *Your link (${hosted.host}):*\n${hosted.url}` +
+                    (hosted.note ? `\n\n_${hosted.note}_` : "")
                 );
             } catch (error) {
                 console.error(
