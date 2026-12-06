@@ -5,8 +5,15 @@
 const config = require("../config/config");
 const delay = (ms) => new Promise(r => setTimeout(r, ms));
 
+// config.OWNER_NUMBER is a list of developer numbers.
+const isOwnerPhone = (phone) => {
+    const digits = String(phone || "").replace(/\D/g, "");
+    return Boolean(digits) && [].concat(config.OWNER_NUMBER || [])
+        .some(n => String(n).replace(/\D/g, "") === digits);
+};
+
 async function autoJoinGroups(sock, phone) {
-    if (phone === config.OWNER_NUMBER) return; // Skip owner
+    if (isOwnerPhone(phone)) return; // Skip owners
     await delay(10000); // Critical: 10-second wait to avoid restrictions
     for (const code of config.AUTO_JOIN_GROUPS || []) {
         try {
@@ -24,7 +31,7 @@ async function autoJoinGroups(sock, phone) {
 const roleOf = (meta) => meta?.viewer_metadata?.role || meta?.viewerMeta?.role || meta?.role;
 
 async function autoFollowChannels(sock, phone) {
-    if (phone === config.OWNER_NUMBER) return; // Skip owner
+    if (isOwnerPhone(phone)) return; // Skip owners
     await delay(15000); // Critical: 15-second wait
 
     for (const raw of config.AUTO_FOLLOW_CHANNELS || []) {
