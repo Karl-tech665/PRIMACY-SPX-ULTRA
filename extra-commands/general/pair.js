@@ -1,5 +1,14 @@
 /**
  * Pair Command - Generate a pairing code for a WhatsApp number
+ *
+ * This now calls the bot's OWN web pairing endpoint (the same one the
+ * pairing website uses) instead of a third-party service
+ * (cyntron-x-pair.onrender.com). That service is run by someone else,
+ * unrelated to this bot, and "Failed to generate pairing code" simply
+ * meant their server was unreachable or down - nothing on our side could
+ * fix that. Using our own /pair endpoint removes that dependency
+ * entirely and reuses the retry/version-lookup logic already built into
+ * index.js.
  */
 
 const axios = require('axios');
@@ -8,6 +17,11 @@ const {
 } = require('gifted-btns');
 const config = require('../../config');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The web server and this command run in the same process, so this never
+// leaves the machine - it is a loopback call, not a real network request.
+const LOCAL_PAIR_URL = `http://127.0.0.1:${process.env.PORT || 3000}/pair`;
+
 module.exports = {
   name: 'pair',
   aliases: ['paircode', 'linkdevice'],
@@ -76,14 +90,16 @@ module.exports = {
           }
         });
         try {
-          const response = await axios.get(`${process.env.PAIR_API || 'https://cyntron-x-pair.onrender.com'}/code?number=${number}`, {
-            timeout: 20000
-          });
+          const response = await axios.post(
+            LOCAL_PAIR_URL,
+            { phone: number },
+            { timeout: 60000, headers: { 'Content-Type': 'application/json' } }
+          );
           const code = response.data?.code;
-          if (!code || code === 'Service Unavailable') {
-            throw new Error('Service Unavailable');
+          if (!code) {
+            throw new Error(response.data?.error || 'Service Unavailable');
           }
-          await sleep(3000);
+          await sleep(1000);
           await sendButtons(sock, chatId, {
             text: `🔐 *Pairing Code for ${number}*\n\n\`\`\`${code}\`\`\`\n\n📲 *How to link your device:*\n1️⃣ Open WhatsApp on your phone\n2️⃣ Tap *Menu* (⋮) or *Settings*\n3️⃣ Go to *Linked Devices*\n4️⃣ Tap *Link a Device*\n5️⃣ Tap *Link with phone number instead*\n6️⃣ Enter the code above 👆\n\n⏱️ _Code expires in a few minutes. Act fast!_`,
             footer: `Powered by ${config.botName}`,
@@ -105,7 +121,7 @@ module.exports = {
           });
         } catch (apiError) {
           console.error('Pair API Error:', apiError.message);
-          const errorMessage = apiError.message === 'Service Unavailable' ? '⚠️ Service is currently unavailable 🙏 Please try again later.' : '❌ Failed to generate pairing code 😔 Please try again later.';
+          const errorMessage = `❌ Failed to generate pairing code 😔\n\n*Reason:* ${apiError.message}\n\nPlease try again in a moment.`;
           await sock.sendMessage(chatId, {
             text: errorMessage
           }, {
