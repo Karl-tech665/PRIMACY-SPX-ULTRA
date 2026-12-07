@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * .wallpaper (.wall / .bg / .background)
+ * .wallpaper (.bg / .background)
  *
  * Sets the chat wallpaper from a photo. In a group it changes the wallpaper for everyone.
  *   .wallpaper          reply to a photo (or send a photo with this caption)
@@ -24,7 +24,7 @@ function helpText(prefix) {
 }
 module.exports = {
   name: 'wallpaper',
-  aliases: ['wall', 'bg', 'background'],
+  aliases: ['bg', 'background'],
   category: 'admin',
   description: 'Set the chat wallpaper from a photo (group wallpaper for everyone)',
   usage: '.wallpaper [reset|help]  (reply to a photo)',
