@@ -2,7 +2,7 @@
 
 # PRIMACY SPX ULTRA
 
-<img src="assets/menu.jpg" alt="PRIMACY SPX ULTRA" width="260">
+<img src="assets/banner.jpg" alt="PRIMACY SPX ULTRA" width="50%">
 
 <p><em>Multi-session WhatsApp bot with 150+ commands, built on Baileys</em></p>
 
