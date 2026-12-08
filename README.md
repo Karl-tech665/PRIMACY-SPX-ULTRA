@@ -1,147 +1,117 @@
 <div align="center">
 
-  <img src="https://i.imgur.com/C3irQ1X.jpeg" alt="PRIMACY_SPX_ULTRA Banner" width="100%">
+# PRIMACY SPX ULTRA
 
-  <h1>✦ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘_𝐒𝐏𝐗_𝐔𝐋𝐓𝐑𝐀 ✦</h1>
+<img src="assets/menu.jpg" alt="PRIMACY SPX ULTRA" width="260">
 
-  <p><strong>Multi-session WhatsApp bot with 150+ commands, built on Baileys</strong></p>
+<p><em>Multi-session WhatsApp bot with 150+ commands, built on Baileys</em></p>
 
-  <a href="https://git.io/typing-svg">
-    <img src="https://readme-typing-svg.demolab.com?font=Black+Ops+One&size=35&pause=1000&color=9b59b6&center=true&width=800&height=80&lines=PRIMACY+SPX+ULTRA;MULTI+DEVICE+WHATSAPP+BOT;SCRIPTED+BY+SUPREME+PRIME;FORK+AND+STAR+THE+REPO" alt="Typing SVG" />
-  </a>
+<a href="https://git.io/typing-svg">
+  <img src="https://readme-typing-svg.demolab.com?font=Black+Ops+One&size=28&pause=1000&color=9b59b6&center=true&width=700&height=60&lines=PRIMACY+SPX+ULTRA;MULTI+DEVICE+WHATSAPP+BOT;SCRIPTED+BY+SUPREME+PRIME;FORK+AND+STAR+THE+REPO" alt="Typing SVG" />
+</a>
 
-  <br>
+<br><br>
 
-  <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA">
-    <img src="https://img.shields.io/github/stars/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=purple">
-  </a>
-  <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/fork">
-    <img src="https://img.shields.io/github/forks/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=blue">
-  </a>
-  <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/issues">
-    <img src="https://img.shields.io/github/issues/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=red">
-  </a>
-
-  <br>
-
-  <img src="https://img.shields.io/badge/Node.js-20%2B-brightgreen?style=flat-square&logo=node.js">
-  <img src="https://img.shields.io/badge/Baileys-6.x-blue?style=flat-square">
-  <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square">
-  <img src="https://img.shields.io/badge/Commands-150%2B-brightgreen?style=flat-square">
-  <img src="https://img.shields.io/badge/Protection-MAX-red?style=flat-square">
-
-  <br><br>
-
-  <p><em>A WhatsApp multi-session bot · Node.js 20+</em></p>
-
-  <table>
-    <tr>
-      <td align="center">
-        <a href="https://primacy-spx-ultra.onrender.com">
-          <img src="https://img.shields.io/badge/CONNECT_WHATSAPP-PAIR_YOUR_BOT-25D366?style=for-the-badge&logo=whatsapp&logoColor=white&labelColor=128C7E" alt="Pair Your Bot" />
-        </a>
-      </td>
-      <td align="center">
-        <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/fork">
-          <img src="https://img.shields.io/badge/MAKE_IT_YOURS-FORK_PROJECT-6E40C9?style=for-the-badge&logo=github&logoColor=white&labelColor=4B2E9E" alt="Fork Project" />
-        </a>
-      </td>
-    </tr>
-    <tr>
-      <td align="center">
-        <a href="https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA">
-          <img src="https://img.shields.io/badge/LAUNCH_PRIMACY--SPX-DEPLOY_BOT-E5484D?style=for-the-badge&logo=render&logoColor=white&labelColor=B91C1C" alt="Deploy Bot" />
-        </a>
-      </td>
-      <td align="center">
-        <a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/archive/refs/heads/main.zip">
-          <img src="https://img.shields.io/badge/SOURCE_ARCHIVE-DOWNLOAD_ZIP-0A66C2?style=for-the-badge&logo=files&logoColor=white&labelColor=1D4ED8" alt="Download ZIP" />
-        </a>
-      </td>
-    </tr>
-  </table>
+<a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA">
+  <img src="https://img.shields.io/github/stars/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=purple">
+</a>
+<a href="https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/fork">
+  <img src="https://img.shields.io/github/forks/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=blue">
+</a>
+<img src="https://img.shields.io/badge/Commands-150%2B-brightgreen?style=for-the-badge">
 
 </div>
 
 ---
 
-## 🤖 ABOUT THE BOT
+### 🔗 Quick Actions
 
-**PRIMACY_SPX_ULTRA** is a **premium, multi-session WhatsApp bot** designed to give you **ultimate control, maximum protection, and endless entertainment**. 
+| Action | Link |
+|---|---|
+| Fork Repository | [![Fork Repo](https://img.shields.io/badge/-FORK_REPO-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/fork) |
+| Download ZIP | [![Download](https://img.shields.io/badge/-DOWNLOAD-2EA44F?style=for-the-badge&logo=files&logoColor=white)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/archive/refs/heads/main.zip) |
 
-It features a built-in web pairing site, meaning anyone can pair their own number without needing to scan a QR code. It is fully optimized to run on free hosting platforms like Render.
+### 🌐 Deployment Options
 
-### 💎 Features
+| Platform | Button |
+|---|---|
+| Render | [![Render](https://img.shields.io/badge/-RENDER-00979D?style=for-the-badge&logo=render&logoColor=white)](https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA) |
+| Heroku | [![Heroku](https://img.shields.io/badge/-HEROKU-430098?style=for-the-badge&logo=heroku&logoColor=white)](https://heroku.com/deploy?template=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA) |
+| Railway | [![Railway](https://img.shields.io/badge/-RAILWAY-0B0D0E?style=for-the-badge&logo=railway&logoColor=white)](https://railway.app/new/template?template=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA) |
+| Koyeb (Docker) | [![Koyeb](https://img.shields.io/badge/-KOYEB-121212?style=for-the-badge&logo=koyeb&logoColor=white)](https://app.koyeb.com/deploy?type=git&repository=github.com/Karl-tech665/PRIMACY-SPX-ULTRA&branch=main) |
 
-- **🌐 Multi-session pairing site.** Anyone can open your website, type their number, and link their own WhatsApp with a pairing code.
-- **🔥 150+ commands in 12 sections.** AI, fun, anime, tools, downloaders, converters, group management, admin and more.
-- **🧠 AI that works.** `.ai` and `.prime` use Google Gemini (picks a working model automatically) and fall back to a free AI if Gemini is unavailable. `.prime` remembers the conversation.
-- **🎙️ Text to speech.** `.say hello` reads your text aloud, in many languages.
-- **🛡️ Group tools.** Welcome and goodbye messages, antilink, antispam, tag everyone, polls, promote, demote, kick and more.
-- **⚙️ Public or private mode.** `.mode private` makes the bot answer only its owner.
-- **🔐 Session ID.** After pairing, the bot sends you a session ID so you can bring the number back online after a redeploy.
+> ⚠️ Heroku's free tier and classic one-click deploy button have been unreliable for some apps since Heroku's pricing changes — confirm it still works before relying on it.
+
+### 🔑 Session & Pairing
+
+| Method | Button |
+|---|---|
+| Pair with phone number | [![Pair Now](https://img.shields.io/badge/-PAIR_NOW-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://primacy-spx-ultra.onrender.com) |
+| QR Code | [![QR Code](https://img.shields.io/badge/-QR_CODE-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://primacy-spx-ultra.onrender.com) |
+
+> Both buttons open the same pairing site — switch to the QR tab there for the QR option.
+
+### 💬 Support & Community
+
+| Platform | Link |
+|---|---|
+| WhatsApp Group | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/FuydVPftjih38RNeCN05Gz) |
+| WhatsApp Group 2 | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/CjNH3eNl9Mt9BOvD7ZFFL3) |
+| WhatsApp Channel | [![WhatsApp Channel](https://img.shields.io/badge/-WHATSAPP_CHANNEL-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://whatsapp.com/channel/0029Vb8sraAH5JM5WTpz0X0z) |
+| Telegram | [![Telegram](https://img.shields.io/badge/-TELEGRAM-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](#) |
+
+> 📝 Your config has two auto-join groups and three auto-follow channels; I only used the first channel above since there wasn't a clean way to list all three without crowding the table — say the word if you'd rather show all three. Telegram has no equivalent in your config, so it's still a placeholder — replace `#` with your real link.
 
 ---
 
-## 📦 COMMAND SECTIONS
+## 🤖 About
+
+**PRIMACY_SPX_ULTRA** is a premium, multi-session WhatsApp bot built for control, protection, and entertainment — with a built-in web pairing site so anyone can link their own number without scanning a QR code, fully optimized for free hosting.
+
+### Features
+
+- **Multi-session pairing site** — phone-code or QR, your choice
+- **150+ commands across 12+ sections** — AI, fun, anime, tools, downloaders, converters, group management, admin and more
+- **Working AI** — `.ai` / `.prime` use Gemini with automatic model fallback
+- **Group protection** — antilink, antispam, antitag and more, each with configurable delete/warn/kick actions
+- **Public, private, or group-only bot mode**
+- **Session ID export** — bring a number back online after a redeploy
+
+## 📦 Command Sections
 
 | Section | Examples |
-|---------|----------|
-| **BASIC** | `.ping` `.alive` `.botinfo` `.uptime` `.time` |
-| **GENERAL** | `.owner` `.say` `.calc` `.id` |
-| **AI** | `.ai` `.prime` `.imagine` `.summarize` `.grammar` `.rephrase` `.explain` `.code` |
-| **FUN** | `.joke` `.fact` `.quote` `.meme` `.trivia` `.riddle` `.8ball` `.ship` `.slot` |
-| **ANIME** | `.waifu` `.neko` `.hug` `.pat` `.slap` `.dance` |
-| **TOOLS** | `.weather` `.define` `.wiki` `.translate` `.currency` `.crypto` `.qr` `.shorten` `.ssweb` `.tts` `.password` |
-| **DOWNLOADER** | `.play` `.ytvideo` `.yts` `.tiktok` `.instagram` `.facebook` `.gitclone` |
-| **CONVERTER** | `.sticker` `.toimg` `.blur` `.grayscale` `.vv` `.tourl` |
-| **GROUP** | `.tagall` `.hidetag` `.link` `.mute` `.unmute` `.add` `.poll` `.welcome` `.goodbye` |
-| **ADMIN** | `.mode` `.settings` `.autoread` `.alwaysonline` `.antilink` `.promote` `.kick` `.block` |
-| **REPO** | `.repo` |
+|---|---|
+| **Basic** | `.ping` `.alive` `.botinfo` `.uptime` |
+| **AI** | `.ai` `.prime` `.imagine` `.summarize` |
+| **Group** | `.tagall` `.antilink` `.welcome` `.mode` |
+| **Converter** | `.sticker` `.toimg` `.vv` `.tourl` |
 
-> 💡 Type `.menu` to see every command, `.menu list` to see the sections, or `.menu ai` to see just one section.
+> 💡 Type `.menu` to see every command.
 
-<div align="center">
-  <img src="https://i.imgur.com/C3irQ1X.jpeg" alt="Repo banner" width="400">
-</div>
+## 🚀 Deploy on Render
 
----
+1. Fork this repository.
+2. On [Render](https://render.com), create a Web Service from it.
+3. Build command: `npm install` — Start command: `npm start`.
+4. Set your environment variables (below), deploy.
+5. Open the pairing site, enter your number, follow the on-screen steps.
 
-## 🚀 DEPLOY ON RENDER
+### Environment Variables
 
-1. **Fork** or upload this repository to your own GitHub account.
-2. On [Render](https://render.com), create a **Web Service** from the repository.
-3. Use these settings:
-   - **Build command:** `npm install`
-   - **Start command:** `npm start`
-4. Open the **Environment** tab and add the variables below.
-5. Deploy. Open your service address, type a WhatsApp number with its country code (no plus sign), and press **Get Pairing Code**.
-6. On the phone, open WhatsApp, go to **Linked devices**, tap **Link a device**, then **Link with phone number instead**, and type the code.
+| Name | Required | Purpose |
+|---|---|---|
+| `OWNER_NUMBER` | Yes | Comma-separated owner number(s), digits only |
+| `PREFIX` | No | Command prefix, default `.` |
+| `GEMINI_API_KEY` | No | Enables Gemini AI |
+| `SESSION_ID` | No | Restores a session after redeploy |
 
-### ⚙️ Environment Variables
+## ⚠️ Free Hosting Notes
 
-| Name | Required | What it does |
-|------|----------|--------------|
-| `OWNER_NUMBER` | **Yes** | Your WhatsApp number with country code, no plus sign (for example `2547XXXXXXXX`) |
-| `OWNER_NAME` | No | Name shown on the menu |
-| `PREFIX` | No | Command prefix. Default is `.` |
-| `GEMINI_API_KEY` | No | Free key from Google AI Studio. Without it the AI uses a slower free fallback |
-| `GEMINI_MODEL` | No | Forces one Gemini model. Normally leave it empty |
-| `TIMEZONE` | No | For example `Africa/Nairobi`. Used by the menu and `.time` |
-| `SESSION_ID` | No | A session ID from the bot, to bring a number back online after a redeploy |
-| `NODE_VERSION` | No | Set to `20` if the default Node version causes problems |
+- Sessions reset on redeploy unless restored via `SESSION_ID`.
+- Free instances sleep after inactivity — use a pinger if you need it always-on.
+- Never share your Session ID; it's equivalent to a password for the account.
 
----
-
-## ⚠️ FREE HOSTING NOTES
-
-- **Sessions reset on every deploy and restart.** Render's free disk is wiped, so numbers must be paired again, or restored with `SESSION_ID`.
-- **The free instance sleeps** after about 15 minutes without visits. A free monitor such as [UptimeRobot](https://uptimerobot.com/) that opens `https://your-app.onrender.com/health` every 5 minutes keeps it awake.
-- **The session ID is like a password.** Anyone who has it can control the WhatsApp account. Never share it.
-
----
-
-## 💻 RUN ON YOUR OWN COMPUTER
+## 💻 Run Locally
 
 ```bash
 npm install
