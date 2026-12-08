@@ -3,6 +3,7 @@
 
 const { BufferJSON } = require("@whiskeysockets/baileys");
 const config = require("../config/config");
+
 const {
     formatUptime,
     getRAMUsage,
@@ -17,17 +18,15 @@ function cleanPhone(value) {
         .replace(/\D/g, "");
 }
 
-function getRecipientJids(sock, phone) {
+function getRecipients(sock, phone) {
     const recipients = [];
 
-    // Prefer the exact identity returned by the connected Baileys socket.
     const ownId = sock?.user?.id;
 
     if (ownId && ownId.includes("@")) {
         recipients.push(ownId);
     }
 
-    // Fallback to the paired phone number.
     const number = cleanPhone(phone);
 
     if (number) {
@@ -37,116 +36,154 @@ function getRecipientJids(sock, phone) {
     return [...new Set(recipients)];
 }
 
-async function sendToOwnAccount(sock, phone, content) {
-    const recipients = getRecipientJids(sock, phone);
+async function sendToAccount(sock, phone, content) {
+    const recipients = getRecipients(sock, phone);
 
     if (!recipients.length) {
-        throw new Error("Could not determine the paired WhatsApp recipient.");
+        throw new Error("No valid WhatsApp recipient was found.");
     }
 
-    let lastError;
+    let lastError = null;
 
     for (const jid of recipients) {
         try {
             return await sock.sendMessage(jid, content);
         } catch (error) {
             lastError = error;
-            console.error(`Message delivery failed for ${jid}: ${error.message}`);
+
+            console.error(
+                `❌ Message failed for ${jid}:`,
+                error?.stack || error
+            );
         }
     }
 
-    throw lastError || new Error("Message could not be delivered.");
+    throw lastError || new Error("WhatsApp message delivery failed.");
 }
 
-async function sendWelcome(sock, phone, commands) {
-    const total = new Set(commands.values()).size;
+function buildWelcomeMessage(phone, commands) {
+    const totalCommands = commands instanceof Map
+        ? new Set(commands.values()).size
+        : 0;
+
     const ram = getRAMUsage();
 
-    const caption = box(config.BOT_NAME, [
+    return box(config.BOT_NAME, [
         "❄️  *CONNECTION SUCCESSFUL*  ❄️",
         "",
         "🎄 *PRIMACY SPX ULTRA IS ONLINE*",
         "",
         `📱 *Connected Number:* ${cleanPhone(phone)}`,
         `🔑 *Command Prefix:* ${config.PREFIX}`,
-        `📦 *Available Commands:* ${total}`,
+        `📦 *Available Commands:* ${totalCommands}`,
         `🧠 *RAM Usage:* ${ram.used} MB / ${ram.total} MB`,
         `⏱️ *Uptime:* ${formatUptime()}`,
         "",
         "╭─────〔 ❄️ QUICK START ❄️ 〕",
         "│",
-        `│  Type *${config.PREFIX}menu*`,
-        "│  to explore all available commands.",
+        `│ Type *${config.PREFIX}menu*`,
+        "│ to explore all available commands.",
         "│",
         "╰────────────────────",
         "",
         "🎅 Your WhatsApp assistant is connected and ready!",
         "✨ Enjoy the PRIMACY experience.",
         "",
-        `❄️ *Powered by ${config.FOOTER_BRAND}* ❄️"
+        `❄️ *Powered by ${config.FOOTER_BRAND}* ❄️`
     ]) + "\n\n🎄 Merry Christmas & Happy Holidays!";
+}
 
+async function sendWelcome(sock, phone, commands) {
+    const caption = buildWelcomeMessage(phone, commands);
     const image = readImage(config.MENU_IMAGE);
 
     if (image) {
         try {
-            await sendToOwnAccount(sock, phone, {
+            await sendToAccount(sock, phone, {
                 image,
                 caption
             });
-            console.log(`✅ Welcome image sent to ${cleanPhone(phone)}`);
-            return;
+
+            console.log(
+                `✅ Welcome image sent to ${cleanPhone(phone)}`
+            );
+
+            return true;
         } catch (error) {
-            console.error("⚠️ Welcome image failed:", error.message);
+            console.error(
+                "⚠️ Welcome image delivery failed:",
+                error?.stack || error
+            );
         }
-    }
-
-    await sendToOwnAccount(sock, phone, {
-        text: caption
-    });
-
-    console.log(`✅ Welcome text sent to ${cleanPhone(phone)}`);
-}
-
-async function sendSessionId(sock, phone, creds) {
-    const sessionId =
-        "PRIMACY-SPX:~" +
-        Buffer.from(
-            JSON.stringify(creds, BufferJSON.replacer)
-        ).toString("base64");
-
-    // Avoid WhatsApp text-size limits for unusually large credentials.
-    if (sessionId.length > 50000) {
-        const document = Buffer.from(sessionId, "utf8");
-
-        await sendToOwnAccount(sock, phone, {
-            document,
-            mimetype: "text/plain",
-            fileName: "PRIMACY-SPX-SESSION.txt",
-            caption: "🔐 *PRIMACY SPX ULTRA SESSION ID*\n\nKeep this file private. Anyone with this session can access the linked WhatsApp account."
-        });
-
-        console.log(`✅ Session ID document sent to ${cleanPhone(phone)}`);
-        return;
+    } else {
+        console.error(
+            `⚠️ Welcome image not found: ${config.MENU_IMAGE}`
+        );
     }
 
     try {
-        await sendToOwnAccount(sock, phone, {
-            text: sessionId
+        await sendToAccount(sock, phone, {
+            text: caption
         });
 
-        console.log(`✅ Session ID sent to ${cleanPhone(phone)}`);
+        console.log(
+            `✅ Welcome text sent to ${cleanPhone(phone)}`
+        );
+
+        return true;
     } catch (error) {
-        console.error("⚠️ Session ID text failed:", error.message);
+        console.error(
+            "❌ Welcome text delivery failed:",
+            error?.stack || error
+        );
 
-        await sendToOwnAccount(sock, phone, {
-            document: Buffer.from(sessionId, "utf8"),
-            mimetype: "text/plain",
-            fileName: "PRIMACY-SPX-SESSION.txt",
-            caption: "🔐 *PRIMACY SPX ULTRA SESSION ID*\n\nKeep this file private. Anyone with this session can access the linked WhatsApp account."
-        });
+        return false;
+    }
+}
 
-        console.log(`✅ Session ID document sent to ${cleanPhone(phone)}`);
+async function sendSessionId(sock, phone, creds) {
+    if (!creds || typeof creds !== "object") {
+        throw new Error("WhatsApp credentials are missing.");
+    }
+
+    const sessionId =
+        "PRIMACY-SPX:~" +
+        Buffer.from(
+            JSON.stringify(creds, BufferJSON.replacer),
+            "utf8"
+        ).toString("base64");
+
+    const warning =
+        "🔐 *PRIMACY SPX ULTRA SESSION ID*\n\n" +
+        "Keep this session ID private. Anyone who obtains it may be able " +
+        "to access the linked WhatsApp account.";
+
+    try {
+        if (sessionId.length <= 50000) {
+            await sendToAccount(sock, phone, {
+                text: `${sessionId}\n\n${warning}`
+            });
+        } else {
+            await sendToAccount(sock, phone, {
+                document: Buffer.from(sessionId, "utf8"),
+                mimetype: "text/plain",
+                fileName: "PRIMACY-SPX-SESSION.txt",
+                caption: warning
+            });
+        }
+
+        console.log(
+            `✅ Session ID sent to ${cleanPhone(phone)}`
+        );
+
+        return true;
+    } catch (error) {
+        console.error(
+            "❌ Session ID delivery failed:",
+            error?.stack || error
+        );
+
+        return false;
     }
 }
 
@@ -154,4 +191,4 @@ module.exports = {
     sendWelcome,
     sendSessionId
 };
-                       
+                
