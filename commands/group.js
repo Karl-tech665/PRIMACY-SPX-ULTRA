@@ -2,6 +2,7 @@ const config = require("../config/config");
 const groupSettings = require("../utils/groupSettingsStore");
 const { isOwner, isAdmin, isBotAdmin } = require("../utils/auth");
 const { box, jidNum } = require("../utils/helpers");
+const { displayUserTag } = require("../utils/jidHelper");
 
 const say = (sock, from, msg, text, extra = {}) => sock.sendMessage(from, { text, ...extra }, { quoted: msg });
 
@@ -27,7 +28,7 @@ module.exports = [
             await guarded(sock, from, msg, extra, async () => {
                 const meta = await sock.groupMetadata(from);
                 const mentions = meta.participants.map(p => p.id);
-                const body = meta.participants.map(p => `┃ @${jidNum(p.id)}`).join("\n");
+                const body = meta.participants.map(p => `┃ @${displayUserTag(p.id, meta)}`).join("\n");
                 await sock.sendMessage(from, { text: `📢 *${args.join(" ") || "Attention everyone!"}*\n\n╭━━〔 MEMBERS (${mentions.length}) 〕━━╮\n${body}\n╰━━━━━━━━━━━━━━━━━╯`, mentions }, { quoted: msg });
             }, { needBotAdmin: false });
         }
@@ -59,7 +60,7 @@ module.exports = [
             if (!from.endsWith("@g.us")) return say(sock, from, msg, "❌ This command only works in groups.");
             const m = await sock.groupMetadata(from);
             const list = m.participants.filter(p => p.admin).map(p => p.id);
-            await say(sock, from, msg, `👑 *Group admins (${list.length})*\n\n` + list.map(a => `• @${jidNum(a)}`).join("\n"), { mentions: list });
+            await say(sock, from, msg, `👑 *Group admins (${list.length})*\n\n` + list.map(a => `• @${displayUserTag(a, m)}`).join("\n"), { mentions: list });
         }
     },
     {
