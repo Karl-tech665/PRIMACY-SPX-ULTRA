@@ -4,17 +4,48 @@ const groupSettings = require("../utils/groupSettingsStore");
 const { isDev, isOwner, isAdmin, isBotAdmin } = require("../utils/auth");
 const { getMediaTarget, download } = require("../utils/media");
 const { box, jidNum } = require("../utils/helpers");
+const {
+    findParticipant,
+    resolveTargetJidVariants,
+    tryFetchProfilePictureUrl,
+    displayUserTag
+} = require("../utils/jidHelper");
 
 const say = (sock, from, msg, text, extra = {}) =>
     sock.sendMessage(from, { text, ...extra }, { quoted: msg });
 
 const who = (msg, extra) => extra.sender || msg.key.participant || msg.key.remoteJid;
 
-function extractTarget(args, msg) {
+// Raw id typed/mentioned/quoted in the message, before any lid/pn resolution.
+function rawTarget(args, msg) {
     const ctx = msg.message?.extendedTextMessage?.contextInfo;
     const digits = args[0]?.replace(/\D/g, "");
     return ctx?.mentionedJid?.[0] || ctx?.participant ||
         (digits && digits.length >= 8 ? digits + "@s.whatsapp.net" : null);
+}
+
+// Resolves rawTarget against the group's real participant list so a typed
+// phone number still matches someone WhatsApp only shows as @lid (and vice
+// versa). groupMetadata is optional — DMs (block/unblock/getpp) fall back
+// to the raw id as before, since there is no participant list to check.
+async function extractTarget(args, msg, groupMetadata) {
+    const raw = rawTarget(args, msg);
+    if (!raw) return null;
+
+    if (!groupMetadata?.participants) return raw;
+
+    const match = findParticipant(groupMetadata.participants, raw);
+    return match?.id || match?.lid || raw;
+}
+
+async function getGroupMetadataSafe(sock, from) {
+    if (!from.endsWith("@g.us")) return null;
+
+    try {
+        return await sock.groupMetadata(from);
+    } catch (e) {
+        return null;
+    }
 }
 
 function nextValue(arg, current) {
@@ -74,13 +105,17 @@ function memberAction(name, action, doneText) {
             if (!(await isBotAdmin(sock, from)))
                 return say(sock, from, msg, "❌ Make me a group admin first, then try again.");
 
-            const t = extractTarget(args, msg);
+            const groupMetadata = await getGroupMetadataSafe(sock, from);
+            const t = await extractTarget(args, msg, groupMetadata);
+
             if (!t)
                 return say(sock, from, msg, `❌ Mention or reply to a user: ${config.PREFIX}${name} @user`);
 
             try {
                 await sock.groupParticipantsUpdate(from, [t], action);
-                await say(sock, from, msg, `✅ ${doneText} @${jidNum(t)}`, { mentions: [t] });
+                await say(sock, from, msg,
+                    `✅ ${doneText} @${displayUserTag(t, groupMetadata)}`,
+                    { mentions: [t] });
             } catch (e) {
                 await say(sock, from, msg, "❌ WhatsApp refused that action.");
             }
@@ -242,13 +277,16 @@ module.exports = [
             if (!isOwner(who(msg, extra), extra))
                 return say(sock, from, msg, "❌ Owner only.");
 
-            const t = extractTarget(args, msg) || (from.endsWith("@g.us") ? null : from);
+            const groupMetadata = await getGroupMetadataSafe(sock, from);
+            const t = (await extractTarget(args, msg, groupMetadata)) ||
+                (from.endsWith("@g.us") ? null : from);
+
             if (!t)
                 return say(sock, from, msg, `❌ Reply to someone or give a number: ${config.PREFIX}block 2547XXXXXXXX`);
 
             try {
                 await sock.updateBlockStatus(t, "block");
-                await say(sock, from, msg, `🚫 Blocked @${jidNum(t)}`, { mentions: [t] });
+                await say(sock, from, msg, `🚫 Blocked @${displayUserTag(t, groupMetadata)}`, { mentions: [t] });
             } catch (e) {
                 await say(sock, from, msg, "❌ Could not block that number.");
             }
@@ -260,13 +298,16 @@ module.exports = [
             if (!isOwner(who(msg, extra), extra))
                 return say(sock, from, msg, "❌ Owner only.");
 
-            const t = extractTarget(args, msg) || (from.endsWith("@g.us") ? null : from);
+            const groupMetadata = await getGroupMetadataSafe(sock, from);
+            const t = (await extractTarget(args, msg, groupMetadata)) ||
+                (from.endsWith("@g.us") ? null : from);
+
             if (!t)
                 return say(sock, from, msg, `❌ Reply to someone or give a number: ${config.PREFIX}unblock 2547XXXXXXXX`);
 
             try {
                 await sock.updateBlockStatus(t, "unblock");
-                await say(sock, from, msg, `✅ Unblocked @${jidNum(t)}`, { mentions: [t] });
+                await say(sock, from, msg, `✅ Unblocked @${displayUserTag(t, groupMetadata)}`, { mentions: [t] });
             } catch (e) {
                 await say(sock, from, msg, "❌ Could not unblock that number.");
             }
@@ -297,49 +338,4 @@ module.exports = [
             if (!isOwner(who(msg, extra), extra))
                 return say(sock, from, msg, "❌ Owner only.");
 
-            const t = getMediaTarget(msg);
-            if (!t || t.kind !== "image")
-                return say(sock, from, msg, `❌ Reply to a photo with ${config.PREFIX}setpp`);
-
-            try {
-                const buf = await download(sock, t);
-                await sock.updateProfilePicture(sock.user.id, buf);
-                await say(sock, from, msg, "✅ Profile picture updated.");
-            } catch (e) {
-                await say(sock, from, msg, "❌ Could not update the profile picture.");
-            }
-        }
-    },
-    {
-        name: "getpp",
-        aliases: ["pp", "profilepic"],
-        async execute(sock, from, args, msg, extra = {}) {
-            const t = extractTarget(args, msg) || who(msg, extra);
-            try {
-                const url = await sock.profilePictureUrl(t, "image");
-                await sock.sendMessage(from, {
-                    image: { url },
-                    caption: `🖼️ Profile picture of @${jidNum(t)}`,
-                    mentions: [t]
-                }, { quoted: msg });
-            } catch (e) {
-                await say(sock, from, msg, "❌ No profile picture found (it may be private or not set).");
-            }
-        }
-    },
-
-    antilinkCommand(),
-    groupSwitch("antispam", "Antispam", true),
-    groupSwitch("antitag", "Antitag"),
-    groupSwitch("antiviewonce", "Anti-view-once"),
-    groupSwitch("antisticker", "Antisticker"),
-    groupSwitch("antigif", "Antigif"),
-    groupSwitch("antiimage", "Antiimage"),
-    groupSwitch("antiaudio", "Antiaudio"),
-    groupSwitch("anticontact", "Anticontact"),
-    groupSwitch("antibadword", "Antibadword"),
-
-    memberAction("promote", "promote", "Promoted"),
-    memberAction("demote", "demote", "Demoted"),
-    memberAction("kick", "remove", "Removed")
-];
+            const t
