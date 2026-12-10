@@ -1,4 +1,3 @@
-
 "use strict";
 
 const { BufferJSON } = require("@whiskeysockets/baileys");
@@ -21,10 +20,13 @@ function cleanPhone(value) {
 function getRecipients(sock, phone) {
     const recipients = [];
 
-    const ownId = sock?.user?.id;
+    // sock.user.id looks like "27656400215:14@s.whatsapp.net". The ":14" is a
+    // device number, and WhatsApp rejects a send to an address that has it
+    // ("bad-request"), so only the plain number is used.
+    const ownNumber = cleanPhone(sock?.user?.id);
 
-    if (ownId && ownId.includes("@")) {
-        recipients.push(ownId);
+    if (ownNumber) {
+        recipients.push(`${ownNumber}@s.whatsapp.net`);
     }
 
     const number = cleanPhone(phone);
@@ -191,4 +193,3 @@ module.exports = {
     sendWelcome,
     sendSessionId
 };
-                
