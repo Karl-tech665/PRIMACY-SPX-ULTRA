@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const config = require("../config/config");
 const { formatUptime, getRAMUsage, readImage, box } = require("../utils/helpers");
 
@@ -24,8 +26,19 @@ module.exports = [
                 `⏱️ *Uptime:* ${formatUptime()}`, `🧠 *RAM:* ${ram.used}MB / ${ram.total}MB`, `📂 *Commands:* ${total}`
             ]) + `\n\nType *${config.PREFIX}menu* for all commands.`;
             const img = readImage(config.MENU_IMAGE);
-            if (img) { try { return await sock.sendMessage(from, { image: img, caption }, { quoted: msg }); } catch (e) {} }
-            await say(sock, from, msg, caption);
+            let sent = false;
+            if (img) { try { await sock.sendMessage(from, { image: img, caption }, { quoted: msg }); sent = true; } catch (e) {} }
+            if (!sent) await say(sock, from, msg, caption);
+
+            // Round video note after the status card. Put a short square mp4
+            // at assets/alive.mp4, or set ALIVE_VIDEO_URL to a direct video link.
+            try {
+                const local = path.join(__dirname, "..", "assets", "alive.mp4");
+                const video = fs.existsSync(local)
+                    ? fs.readFileSync(local)
+                    : (process.env.ALIVE_VIDEO_URL ? { url: process.env.ALIVE_VIDEO_URL } : null);
+                if (video) await sock.sendMessage(from, { video, ptv: true }, { quoted: msg });
+            } catch (e) { console.log("Alive video note failed:", e.message); }
         }
     },
     {
