@@ -1,26 +1,48 @@
-
 "use strict";
+
+/*
+ * SPX commands: baileys, site, update, session.
+ *
+ * The menu groups this file under the SPX category, so everything defined
+ * here shows up there automatically.
+ */
 
 const fs = require("fs");
 const path = require("path");
+const axios = require("axios");
 
-function getPackageInfo() {
-    let current = require.resolve("@whiskeysockets/baileys");
+const config = require("../config/config");
+const { isOwner } = require("../utils/auth");
+
+const FOOTER = "> Powered by ⚜️PRIME⚜️";
+
+const REPO_URL = `https://github.com/${config.GITHUB_USER}/${config.GITHUB_REPO}`;
+
+const PAIR_SITE_URL =
+    process.env.PAIR_SITE_URL || "https://primacy-spx-ultra.onrender.com";
+
+const SESSION_ROOT =
+    process.env.SESSION_DIR ||
+    path.join(__dirname, "..", "session");
+
+const say = (sock, from, msg, text) =>
+    sock.sendMessage(from, { text }, { quoted: msg });
+
+/* Version helpers */
+
+function readPackage(name) {
+    let current = require.resolve(name);
 
     while (current && current !== path.dirname(current)) {
         const packageFile = path.join(current, "package.json");
 
         if (fs.existsSync(packageFile)) {
             try {
-                const pkg = JSON.parse(
-                    fs.readFileSync(packageFile, "utf8")
-                );
+                const pkg = JSON.parse(fs.readFileSync(packageFile, "utf8"));
 
-                if (pkg.name === "@whiskeysockets/baileys") {
-                    return pkg;
-                }
+                if (pkg.name === name) return pkg;
             } catch {
-                // Continue searching the parent directories.
+                // Keep looking in the parent folders.
             }
         }
 
@@ -30,58 +52,337 @@ function getPackageInfo() {
     return null;
 }
 
-module.exports = {
+// 1 = a is newer, -1 = b is newer, 0 = same
+function compareVersions(a, b) {
+    const parts = value =>
+        String(value || "0")
+            .split("-")[0]
+            .split(".")
+            .map(n => parseInt(n, 10) || 0);
+
+    const left = parts(a);
+    const right = parts(b);
+
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        const x = left[i] || 0;
+        const y = right[i] || 0;
+
+        if (x > y) return 1;
+        if (x < y) return -1;
+    }
+
+    return 0;
+}
+
+async function latestBaileysVersion() {
+    try {
+        const res = await axios.get(
+            "https://registry.npmjs.org/@whiskeysockets/baileys/latest",
+            { timeout: 8000 }
+        );
+
+        return res.data?.version || null;
+    } catch {
+        return null;
+    }
+}
+
+async function remotePackage() {
+    for (const branch of ["main", "master"]) {
+        try {
+            const res = await axios.get(
+                `https://raw.githubusercontent.com/${config.GITHUB_USER}/${config.GITHUB_REPO}/${branch}/package.json`,
+                { timeout: 10000, responseType: "json" }
+            );
+
+            if (res.data?.version) return res.data;
+        } catch {
+            // Try the next branch name.
+        }
+    }
+
+    return null;
+}
+
+/* .baileys */
+
+const baileysCommand = {
     name: "baileys",
     aliases: ["baileysinfo", "libraryinfo"],
-    description: "Display installed Baileys library information",
+    description: "Show the installed Baileys version and the newest one available",
     category: "tools",
 
     async execute(sock, from, args, msg) {
-        const pkg = getPackageInfo();
+        const pkg = readPackage("@whiskeysockets/baileys");
 
         if (!pkg) {
-            return sock.sendMessage(from, {
-                text: "❌ Unable to read the installed Baileys package information."
-            }, { quoted: msg });
+            return say(sock, from, msg, "❌ Unable to read the installed Baileys package information.");
         }
 
-        const version = pkg.version || "Unknown";
+        const installed = pkg.version || "Unknown";
+        const latest = await latestBaileysVersion();
+
+        let status = "⚠️ Could not check for a newer version right now.";
+
+        if (latest) {
+            status = compareVersions(latest, installed) > 0
+                ? `⬆️ *Update available:* v${latest}`
+                : "✅ *Up to date*";
+        }
+
         const author = typeof pkg.author === "string"
             ? pkg.author
             : pkg.author?.name || "Unknown";
 
-        const license = typeof pkg.license === "string"
-            ? pkg.license
-            : "Unknown";
+        const license = typeof pkg.license === "string" ? pkg.license : "Unknown";
 
-        const text = [
+        const lines = [
             "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
             "┃ 📦 *Baileys Info*",
             "┃",
             "┃ ╭━━〔 📦 *BAILEYS INFO* 〕━━⬣",
             "┃ ┃",
             "┃ ┃ 📚 *Library:* @whiskeysockets/baileys",
-            `┃ ┃ 🧩 *Installed:* v${version}`,
-            `┃ ┃ 📥 *Source:* ${version}`,
+            `┃ ┃ 🧩 *Installed:* v${installed}`,
+            `┃ ┃ 🆕 *Latest:* ${latest ? `v${latest}` : "unknown"}`,
+            `┃ ┃ ${status}`,
             `┃ ┃ 👤 *Author:* ${author}`,
             `┃ ┃ 📄 *License:* ${license}`,
             "┃ ┃",
-            "┃ ┃ 📝 *About:*",
-            "┃ ┃ Baileys is a WebSocket library",
-            "┃ ┃ for interacting with WhatsApp Web.",
-            "┃ ┃",
-            "┃ ┃ 🌐 *WA Web:* Not exposed by this connection",
             `┃ ┃ 🟢 *Node:* ${process.version}`,
-            "┃ ╰━━━━━━━━━━━━━━━━━━⬣",
+            "┃ ╰━━━━━━━━━━━━━━━━━━⬣"
+        ];
+
+        if (latest && compareVersions(latest, installed) > 0) {
+            lines.push(
+                "┃",
+                "┃ To update: change the Baileys version in",
+                "┃ package.json, commit it, and redeploy."
+            );
+        }
+
+        lines.push(
             "┃",
             "┃ _PRIMACY SPX ULTRA • Baileys information_",
             "╰━━━━━━━━━━━━━━━━⬣",
             "",
-            "> Powered by ⚜️PRIME⚜️"
-        ].join("\n");
+            FOOTER
+        );
 
-        return sock.sendMessage(from, {
-            text
-        }, { quoted: msg });
+        return say(sock, from, msg, lines.join("\n"));
     }
 };
+
+/* .site */
+
+const PLATFORMS = [
+    ["☁️ Deploy to Heroku", `https://heroku.com/deploy?template=${REPO_URL}`],
+    ["🖥️ Deploy to Panels", "https://panel.daki.cc"],
+    ["🚉 Deploy to Railway", "https://railway.app"],
+    ["⚡ Deploy to Optiklink", "https://optiklink.com"],
+    ["🔥 Deploy to Daki.cc", "https://daki.cc"],
+    ["🟣 Deploy to Render", `https://render.com/deploy?repo=${REPO_URL}`]
+];
+
+const siteCommand = {
+    name: "site",
+    description: "Deployment links and the pairing site",
+    category: "tools",
+
+    async execute(sock, from, args, msg) {
+        const text = [
+            "┏━━『 *DEPLOYMENT TUTORIALS* 』━━",
+            "",
+            `✬ Choose a platform below to deploy`,
+            `  *${config.BOT_NAME}*`,
+            "",
+            "┃ *Available Platforms*",
+            "☁️  Heroku",
+            "🖥️  Panels (Pterodactyl)",
+            "🚉  Railway",
+            "⚡  Optiklink",
+            "🔥  Daki.cc",
+            "🟣  Render",
+            "",
+            `🔐 *Get your session ID:* ${PAIR_SITE_URL}`,
+            `📂 *Repo:* ${REPO_URL}`,
+            "",
+            "┗━━━━━━━━━━━━━━━━"
+        ].join("\n");
+
+        try {
+            const { sendButtons } = require("gifted-btns");
+
+            await sendButtons(sock, from, {
+                title: "📚 BOT TUTORIALS",
+                text,
+                footer: "Powered by ⚜️PRIME⚜️",
+                buttons: PLATFORMS.map(([label, url]) => ({
+                    name: "cta_url",
+                    buttonParamsJson: JSON.stringify({ display_text: label, url })
+                }))
+            }, { quoted: msg });
+        } catch (error) {
+            console.log("Site buttons failed, sending plain text:", error.message);
+
+            await say(
+                sock,
+                from,
+                msg,
+                `${text}\n\n${PLATFORMS.map(([label, url]) => `${label}\n${url}`).join("\n\n")}\n\n${FOOTER}`
+            );
+        }
+    }
+};
+
+/* .update */
+
+const updateCommand = {
+    name: "update",
+    aliases: ["checkupdate"],
+    description: "Check GitHub for a newer version and redeploy the bot (owner only)",
+    category: "tools",
+
+    async execute(sock, from, args, msg, extra = {}) {
+        const sender = extra.sender || msg?.key?.participant || msg?.key?.remoteJid;
+
+        if (!isOwner(sender, extra)) {
+            return say(sock, from, msg, "❌ Owner only.");
+        }
+
+        const installed = config.VERSION;
+        const header = "╭━━〔 🔄 *UPDATE* 〕━━⬣";
+
+        await say(sock, from, msg, [
+            header,
+            "┃ Checking for updates...",
+            `┃ Installed version: *v${installed}*`,
+            "╰━━━━━━━━━━━━━━⬣"
+        ].join("\n"));
+
+        const remote = await remotePackage();
+
+        if (!remote) {
+            return say(sock, from, msg, "❌ Could not reach GitHub to check for updates. Try again in a minute.");
+        }
+
+        if (compareVersions(remote.version, installed) <= 0) {
+            return say(sock, from, msg, [
+                header,
+                `┃ ✅ You are on the latest version (*v${installed}*).`,
+                "╰━━━━━━━━━━━━━━⬣"
+            ].join("\n"));
+        }
+
+        const hook = process.env.DEPLOY_HOOK_URL;
+
+        if (!hook) {
+            return say(sock, from, msg, [
+                header,
+                `┃ ⬆️ New version available: *v${remote.version}* (you have v${installed})`,
+                "┃",
+                "┃ I can update myself if you add a deploy hook.",
+                "┃ On Render: Settings → Deploy Hook, copy the link,",
+                "┃ then add it as DEPLOY_HOOK_URL in Environment.",
+                "┃",
+                "┃ Or just redeploy from your host's dashboard.",
+                "╰━━━━━━━━━━━━━━⬣"
+            ].join("\n"));
+        }
+
+        try {
+            try {
+                await axios.post(hook, null, { timeout: 15000 });
+            } catch (error) {
+                // Some hosts only accept GET on the hook link.
+                await axios.get(hook, { timeout: 15000 });
+            }
+        } catch (error) {
+            return say(sock, from, msg, `❌ The deploy hook did not work: ${error.message}`);
+        }
+
+        const note = process.env.SESSION_ID
+            ? "Your WhatsApp link comes back from SESSION_ID."
+            : "⚠️ SESSION_ID is not set, so you may need to pair again after the restart.";
+
+        return say(sock, from, msg, [
+            header,
+            `┃ ⬆️ Updating *v${installed}* → *v${remote.version}*`,
+            "┃ The bot restarts in about 2 to 3 minutes.",
+            `┃ ${note}`,
+            "╰━━━━━━━━━━━━━━⬣"
+        ].join("\n"));
+    }
+};
+
+/* .session */
+
+const sessionCommand = {
+    name: "session",
+    aliases: ["sessionid", "getsession"],
+    description: "Send your session ID (private chat only)",
+    category: "owner",
+
+    async execute(sock, from, args, msg, extra = {}) {
+        const sender = extra.sender || msg?.key?.participant || msg?.key?.remoteJid;
+
+        if (!isOwner(sender, extra)) {
+            return say(sock, from, msg, "❌ Owner only.");
+        }
+
+        if (String(from).endsWith("@g.us")) {
+            return say(
+                sock,
+                from,
+                msg,
+                "❌ Use this command in a private chat, not in a group. " +
+                "A session ID gives full access to your WhatsApp account."
+            );
+        }
+
+        const number = String(extra.sessionOwner || "").replace(/\D/g, "");
+        const file = path.join(SESSION_ROOT, `user_${number}`, "creds.json");
+
+        if (!number || !fs.existsSync(file)) {
+            return say(sock, from, msg, "❌ I could not find the saved login for this number yet.");
+        }
+
+        let json;
+
+        try {
+            json = fs.readFileSync(file, "utf8");
+            JSON.parse(json);
+        } catch {
+            return say(sock, from, msg, "❌ The saved login could not be read. Try pairing again.");
+        }
+
+        const sessionId =
+            "PRIMACY-SPX:~" + Buffer.from(json, "utf8").toString("base64");
+
+        const warning =
+            "🔐 *PRIMACY SPX ULTRA SESSION ID*\n\n" +
+            "Keep this private. Anyone who has it can use your WhatsApp account. " +
+            "Paste it as SESSION_ID when you deploy.";
+
+        if (sessionId.length <= 50000) {
+            return sock.sendMessage(
+                from,
+                { text: `${sessionId}\n\n${warning}` },
+                { quoted: msg }
+            );
+        }
+
+        return sock.sendMessage(
+            from,
+            {
+                document: Buffer.from(sessionId, "utf8"),
+                mimetype: "text/plain",
+                fileName: "PRIMACY-SPX-SESSION.txt",
+                caption: warning
+            },
+            { quoted: msg }
+        );
+    }
+};
+
+module.exports = [baileysCommand, siteCommand, updateCommand, sessionCommand];
