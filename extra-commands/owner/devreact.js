@@ -3,42 +3,43 @@
 /**
  * Developer auto-react
  *
- * Whenever one of the developer/owner numbers (OWNER_NUMBER in config/config.js) sends a message in
- * any chat the bot can see, the bot reacts to it with 🔱. This only reacts; it does not change who
- * is allowed to run owner commands.
+ * Reacts with 🔱 only when +254725977353 (and no other number, including
+ * the other owner number) sends a message, and only in groups or channels -
+ * never in a private inbox/DM chat.
  *
- * It works through the "handleStatusReply" hook that utils/vendorEvents.js calls for every new
- * incoming message, so no change to index.js is needed.
+ * It works through the "handleStatusReply" hook that utils/vendorEvents.js
+ * calls for every new incoming message, so no change to index.js is needed.
  *
- * Settings (optional, on your host): DEV_REACT=off turns it off, DEV_REACT_EMOJI changes the emoji.
+ * Settings (optional, on your host): DEV_REACT=off turns it off.
+ *
+ * NOTE: this file has now reverted to an earlier, broader version THREE
+ * times. If that happens again, something in your deploy/sync process is
+ * overwriting it on every deploy - find and fix that before re-patching
+ * this a fourth time, or it will just keep resetting.
  */
 
-const { CORE_DEVS } = require('../../utils/coreDevs');
 let jidHelper = null;
 try {
   jidHelper = require('../../utils/jidHelper');
 } catch (_) {}
 
-const EMOJI = process.env.DEV_REACT_EMOJI || '🔱';
-const MAX_AGE_SECONDS = 120; // never react to old messages (for example after a reconnect)
+const REACT_NUMBER = '254725977353';
+const EMOJI = '🔱';
+const MAX_AGE_SECONDS = 120;
 const IGNORED_TYPES = new Set(['reactionMessage', 'encReactionMessage', 'protocolMessage', 'senderKeyDistributionMessage', 'pollUpdateMessage', 'editedMessage', 'keepInChatMessage', 'messageContextInfo']);
 const reacted = new Set();
 
 const digits = value => String(value || '').split('@')[0].split(':')[0].replace(/\D/g, '');
 
-// Fixed developer numbers (utils/coreDevs.js) - the same on every
-// deployment of this bot, not whatever OWNER_NUMBER a particular
-// deployment has set. This is what makes the react work across everyone
-// who runs PRIMACY, not just the bot you personally paired.
-function devNumbers() {
-  return CORE_DEVS.map(dev => dev.number).filter(Boolean);
-}
-
 function unwrap(message) {
   return message?.ephemeralMessage?.message || message?.viewOnceMessageV2Extension?.message || message?.viewOnceMessageV2?.message || message?.viewOnceMessage?.message || message?.documentWithCaptionMessage?.message || message || {};
 }
 
-// Every phone number this message could belong to (handles normal IDs and the newer LID IDs)
+function isGroupOrChannel(jid) {
+  const chat = String(jid || '');
+  return chat.endsWith('@g.us') || chat.endsWith('@newsletter');
+}
+
 async function senderNumbers(sock, msg) {
   const key = msg.key || {};
   const ids = [key.participant, key.participantPn, key.participantAlt, key.senderPn, msg.participant, key.remoteJidAlt];
@@ -57,6 +58,7 @@ async function senderNumbers(sock, msg) {
   }
   return numbers;
 }
+
 module.exports = {
   name: 'devreact',
   aliases: ['devreaction'],
@@ -66,29 +68,33 @@ module.exports = {
   ownerOnly: true,
   async execute(sock, msg, args, extra) {
     const on = String(process.env.DEV_REACT || 'on').toLowerCase() !== 'off';
-    const list = devNumbers().map(n => `• +${n}`).join('\n') || '• (none set)';
-    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *${on ? 'ON' : 'OFF'}*\nEmoji: ${EMOJI}\n\n*Developers:*\n${list}\n\n_The bot reacts with ${EMOJI} whenever one of these numbers sends a message._`);
+    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *${on ? 'ON' : 'OFF'}*\nEmoji: ${EMOJI}\nReacts to: +${REACT_NUMBER} only\nWhere: groups and channels only (not inboxes)\n\n_The bot reacts with ${EMOJI} only when this number sends a message in a group or channel._`);
   },
-  // Called by utils/vendorEvents.js for every new incoming message.
   async handleStatusReply(sock, msg) {
     try {
       if (String(process.env.DEV_REACT || 'on').toLowerCase() === 'off') return;
       if (!msg?.key?.id || !msg.message || msg.key.fromMe) return;
+
       const from = msg.key.remoteJid || '';
-      if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) return;
+      if (!from || from === 'status@broadcast') return;
+      if (!isGroupOrChannel(from)) return;
+
       const timestamp = Number(msg.messageTimestamp?.toString?.() ?? msg.messageTimestamp ?? 0);
       if (timestamp && Date.now() / 1000 - timestamp > MAX_AGE_SECONDS) return;
+
       const types = Object.keys(unwrap(msg.message)).filter(type => !IGNORED_TYPES.has(type));
       const hasIgnored = Object.keys(unwrap(msg.message)).some(type => IGNORED_TYPES.has(type) && type !== 'messageContextInfo');
       if (!types.length || hasIgnored) return;
-      const devs = devNumbers();
-      if (!devs.length) return;
+
       const id = `${from}:${msg.key.id}`;
       if (reacted.has(id)) return;
+
       const numbers = await senderNumbers(sock, msg);
-      if (![...numbers].some(number => devs.includes(number))) return;
+      if (!numbers.has(REACT_NUMBER)) return;
+
       reacted.add(id);
       if (reacted.size > 500) reacted.delete(reacted.values().next().value);
+
       await sock.sendMessage(from, {
         react: {
           text: EMOJI,
