@@ -1,4 +1,3 @@
-
 "use strict";
 
 const fs = require("fs");
@@ -267,7 +266,7 @@ function participantIsAdmin(participant) {
 
 /* GROUP CONTEXT */
 
-async function getGroupContext(sock, from, sender, suppliedMetadata) {
+async function getGroupContext(sock, from, sender, suppliedMetadata, fromMe = false) {
     const result = {
         groupMetadata: null,
         isAdmin: false,
@@ -289,10 +288,6 @@ async function getGroupContext(sock, from, sender, suppliedMetadata) {
 
         const participants = metadata.participants || [];
 
-        const senderParticipant = participants.find(participant =>
-            sameParticipant(participant, sender)
-        );
-
         const botIds = [
             sock.user?.id,
             sock.user?.lid,
@@ -305,11 +300,59 @@ async function getGroupContext(sock, from, sender, suppliedMetadata) {
             )
         );
 
-        result.isAdmin = participantIsAdmin(senderParticipant);
         result.isBotAdmin = participantIsAdmin(botParticipant);
+
+        // A message with fromMe=true was sent from this same account the
+        // bot is running as (the owner typing on their own phone). index.js
+        // builds a single-string guess at that account's JID for "sender"
+        // in this case, which under WhatsApp's @lid rollout can fail to
+        // match anything in the member list - looking like the owner
+        // isn't even in the group, let alone an admin. Since the bot IS
+        // that account, reuse the already-robust bot-identity match
+        // (checked against id/lid/jid) instead of trusting that string.
+        if (fromMe) {
+            result.isAdmin = result.isBotAdmin;
+            return result;
+        }
+
+        const senderParticipant = participants.find(participant =>
+            sameParticipant(participant, sender)
+        );
+
+        if (!senderParticipant) {
+            console.error(
+                `[admin-check] Sender ${sender} not found among ${participants.length} participants in ${from}. ` +
+                `Sample participant shape: ${JSON.stringify(participants[0])}`
+            );
+        }
+
+        result.isAdmin = participantIsAdmin(senderParticipant);
 
         return result;
     } catch (error) {
+        console.error(
+            `[admin-check] groupMetadata lookup failed for ${from}:`,
+            error.message
+        );
+        return result;
+    }
+            }        );
+
+        if (!senderParticipant) {
+            console.error(
+                `[admin-check] Sender ${sender} not found among ${participants.length} participants in ${from}. ` +
+                `Sample participant shape: ${JSON.stringify(participants[0])}`
+            );
+        }
+
+        result.isAdmin = participantIsAdmin(senderParticipant);
+
+        return result;
+    } catch (error) {
+        console.error(
+            `[admin-check] groupMetadata lookup failed for ${from}:`,
+            error.message
+        );
         return result;
     }
 }
@@ -418,7 +461,8 @@ function adaptExtraCommand(command, config, database) {
             sock,
             from,
             sender,
-            extra.groupMetadata
+            extra.groupMetadata,
+            fromMe
         );
 
         const reply = async (text, options = {}) => {
