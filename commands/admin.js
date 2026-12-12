@@ -338,4 +338,55 @@ module.exports = [
             if (!isOwner(who(msg, extra), extra))
                 return say(sock, from, msg, "❌ Owner only.");
 
-            const t
+            const t = getMediaTarget(msg);
+            if (!t || t.kind !== "image")
+                return say(sock, from, msg, `❌ Reply to a photo with ${config.PREFIX}setpp`);
+
+            try {
+                const buf = await download(sock, t);
+                await sock.updateProfilePicture(sock.user.id, buf);
+                await say(sock, from, msg, "✅ Profile picture updated.");
+            } catch (e) {
+                await say(sock, from, msg, "❌ Could not update the profile picture.");
+            }
+        }
+    },
+    {
+        name: "getpp",
+        aliases: ["pp", "profilepic"],
+        async execute(sock, from, args, msg, extra = {}) {
+            const groupMetadata = await getGroupMetadataSafe(sock, from);
+            const t = (await extractTarget(args, msg, groupMetadata)) || who(msg, extra);
+
+            try {
+                const found = await tryFetchProfilePictureUrl(sock, t, groupMetadata);
+                const url = found?.url;
+
+                if (!url) throw new Error("no picture");
+
+                await sock.sendMessage(from, {
+                    image: { url },
+                    caption: `🖼️ Profile picture of @${displayUserTag(t, groupMetadata)}`,
+                    mentions: [t]
+                }, { quoted: msg });
+            } catch (e) {
+                await say(sock, from, msg, "❌ No profile picture found (it may be private or not set).");
+            }
+        }
+    },
+
+    antilinkCommand(),
+    groupSwitch("antispam", "Antispam", true),
+    groupSwitch("antitag", "Antitag"),
+    groupSwitch("antiviewonce", "Anti-view-once"),
+    groupSwitch("antisticker", "Antisticker"),
+    groupSwitch("antigif", "Antigif"),
+    groupSwitch("antiimage", "Antiimage"),
+    groupSwitch("antiaudio", "Antiaudio"),
+    groupSwitch("anticontact", "Anticontact"),
+    groupSwitch("antibadword", "Antibadword"),
+
+    memberAction("promote", "promote", "Promoted"),
+    memberAction("demote", "demote", "Demoted"),
+    memberAction("kick", "remove", "Removed")
+];
