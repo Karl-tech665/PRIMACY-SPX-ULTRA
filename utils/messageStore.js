@@ -50,11 +50,36 @@ function captureViewOnce(message) {
         const found = findViewOnce(message);
         const id = message?.key?.id;
 
-        if (!found || !id || viewOnceCache.get(id)) return;
+        if (!found) return;
+
+        if (!id) {
+            console.log("[VV-CACHE] view-once seen but the message has no id, cannot capture.");
+            return;
+        }
+
+        if (viewOnceCache.get(id)) return;
+
+        // The node Baileys hands us here is the one straight off the wire -
+        // if it has no mediaKey/url/directPath at this point, nothing
+        // downstream (quoted copy included) will ever have them either.
+        const hasKeys = Boolean(found.node?.mediaKey) &&
+            Boolean(found.node?.url || found.node?.directPath);
+
+        console.log(
+            `[VV-CACHE] capturing ${found.type} id=${id} hasMediaKeys=${hasKeys}`
+        );
 
         downloadMediaMessage(message, "buffer", {}, { logger: quietLogger })
             .then(buffer => {
-                if (!buffer?.length || buffer.length > MAX_VIEW_ONCE_BYTES) return;
+                if (!buffer?.length) {
+                    console.log(`[VV-CACHE] capture for id=${id} returned an empty buffer.`);
+                    return;
+                }
+
+                if (buffer.length > MAX_VIEW_ONCE_BYTES) {
+                    console.log(`[VV-CACHE] capture for id=${id} was too large (${buffer.length} bytes), skipped.`);
+                    return;
+                }
 
                 viewOnceCache.remember(id, {
                     buffer,
@@ -63,9 +88,11 @@ function captureViewOnce(message) {
                     chat: message.key.remoteJid,
                     sender: message.key.participant || message.key.remoteJid
                 });
+
+                console.log(`[VV-CACHE] saved id=${id} (${buffer.length} bytes).`);
             })
             .catch(error => {
-                console.log("[VV-CACHE] could not save a view-once:", error.message);
+                console.log(`[VV-CACHE] could not save view-once id=${id}:`, error.message);
             });
     } catch (error) {
         console.log("[VV-CACHE] error:", error.message);
