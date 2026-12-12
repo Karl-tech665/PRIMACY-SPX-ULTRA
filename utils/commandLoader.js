@@ -5,6 +5,7 @@ const path = require("path");
 
 const settingsStore = require("./settingsStore");
 const { isOwner } = require("./auth");
+const identity = require("./identity");
 const config = require("../config/config");
 
 const commands = new Map();
@@ -233,109 +234,32 @@ function loadExtraConfig() {
     return { config, database };
 }
 
-/* PARTICIPANT MATCHING */
-
-function cleanJid(value) {
-    return String(value || "")
-        .split("@")[0]
-        .split(":")[0]
-        .trim();
-}
-
-function sameParticipant(participant, target) {
-    if (!participant || !target) return false;
-
-    const targetId = cleanJid(target);
-
-    return [
-        participant.id,
-        participant.jid,
-        participant.lid,
-        participant.phoneNumber
-    ]
-        .filter(Boolean)
-        .some(value => cleanJid(value) === targetId);
-}
-
-function participantIsAdmin(participant) {
-    return (
-        participant?.admin === "admin" ||
-        participant?.admin === "superadmin"
-    );
-}
-
 /* GROUP CONTEXT */
 
-async function getGroupContext(sock, from, sender, suppliedMetadata, fromMe = false) {
-    const result = {
-        groupMetadata: null,
-        isAdmin: false,
-        isBotAdmin: false
+async function getGroupContext(sock, from, sender, msg, suppliedMetadata, knownSenderIds, fromMe = false) {
+    // identity.js compares every form of an ID (phone number, hidden LID, the
+    // message's own alternative fields) and remembers the member list for a
+    // short while, so a refused lookup does not make an admin look like a member.
+    const roles = await identity.groupRoles(sock, from, sender, msg, {
+        metadata: suppliedMetadata,
+        senderIds: knownSenderIds
+    });
+
+    // A message with fromMe=true was sent from the very account the bot runs
+    // as (the owner typing on their own phone), so that sender is the bot
+    // itself and has the bot's own admin status.
+    if (fromMe && roles.groupMetadata) {
+        roles.isAdmin = roles.isBotAdmin;
+    }
+
+    return {
+        groupMetadata: roles.groupMetadata,
+        isAdmin: roles.isAdmin,
+        isBotAdmin: roles.isBotAdmin,
+        senderIds: roles.senderIds,
+        admins: roles.admins,
+        error: roles.error
     };
-
-    if (!String(from || "").endsWith("@g.us")) {
-        return result;
-    }
-
-    try {
-        const metadata =
-            suppliedMetadata ||
-            await sock.groupMetadata(from);
-
-        if (!metadata) return result;
-
-        result.groupMetadata = metadata;
-
-        const participants = metadata.participants || [];
-
-        const botIds = [
-            sock.user?.id,
-            sock.user?.lid,
-            sock.user?.jid
-        ].filter(Boolean);
-
-        const botParticipant = participants.find(participant =>
-            botIds.some(botId =>
-                sameParticipant(participant, botId)
-            )
-        );
-
-        result.isBotAdmin = participantIsAdmin(botParticipant);
-
-        // A message with fromMe=true was sent from this same account the
-        // bot is running as (the owner typing on their own phone). index.js
-        // builds a single-string guess at that account's JID for "sender"
-        // in this case, which under WhatsApp's @lid rollout can fail to
-        // match anything in the member list - looking like the owner
-        // isn't even in the group, let alone an admin. Since the bot IS
-        // that account, reuse the already-robust bot-identity match
-        // (checked against id/lid/jid) instead of trusting that string.
-        if (fromMe) {
-            result.isAdmin = result.isBotAdmin;
-            return result;
-        }
-
-        const senderParticipant = participants.find(participant =>
-            sameParticipant(participant, sender)
-        );
-
-        if (!senderParticipant) {
-            console.error(
-                `[admin-check] Sender ${sender} not found among ${participants.length} participants in ${from}. ` +
-                `Sample participant shape: ${JSON.stringify(participants[0])}`
-            );
-        }
-
-        result.isAdmin = participantIsAdmin(senderParticipant);
-
-        return result;
-    } catch (error) {
-        console.error(
-            `[admin-check] groupMetadata lookup failed for ${from}:`,
-            error.message
-        );
-        return result;
-    }
 }
 
 /* QUOTED MESSAGE */
@@ -430,19 +354,30 @@ function adaptExtraCommand(command, config, database) {
             msg?.key?.fromMe
         );
 
-        const ownerStatus = Boolean(
-            isOwner(sender, {
-                ...extra,
-                fromMe,
-                sessionOwner: extra.sessionOwner
-            })
-        );
+        const ownerContext = {
+            ...extra,
+            fromMe,
+            sessionOwner: extra.sessionOwner
+        };
+
+        // Every form of the sender's ID (phone number, hidden LID, ...).
+        const senderIds = await identity.senderIds(sock, msg, sender);
+
+        let ownerStatus = Boolean(isOwner(sender, ownerContext));
+
+        if (!ownerStatus) {
+            ownerStatus = [...senderIds].some(id =>
+                isOwner(id, ownerContext)
+            );
+        }
 
         const groupContext = await getGroupContext(
             sock,
             from,
             sender,
+            msg,
             extra.groupMetadata,
+            senderIds,
             fromMe
         );
 
@@ -504,7 +439,14 @@ function adaptExtraCommand(command, config, database) {
             return reply("This command can only be used in groups.");
         }
 
-        if (command.adminOnly && !groupContext.isAdmin) {
+        if (command.adminOnly && !groupContext.isAdmin && !ownerStatus) {
+            console.log(
+                `🔎 Admin check denied in ${from}: sender IDs [${groupContext.senderIds.join(", ")}] ` +
+                `| group admins [${groupContext.admins.join(", ")}] ` +
+                `| member fields: ${Object.keys(groupContext.groupMetadata?.participants?.[0] || {}).join("/") || "unknown"} ` +
+                `| lookup problem: ${groupContext.error || "none"}`
+            );
+
             return reply("This command requires group admin privileges.");
         }
 
