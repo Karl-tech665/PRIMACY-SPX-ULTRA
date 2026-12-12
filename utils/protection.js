@@ -16,9 +16,47 @@ function mediaKind(m) {
     return null;
 }
 
+// Matches the same two view-once formats commands/vv.js detects:
+// 1. The older "wrapper" messages (viewOnceMessage/viewOnceMessageV2/etc.
+//    containing the real image/video/audio inside .message).
+// 2. The newer flat format, where imageMessage/videoMessage/audioMessage
+//    itself just carries a "viewOnce: true" flag with no wrapper at all.
+// The old version here only checked case 1, so a view-once sent in the
+// newer flat format slipped straight past .antiviewonce.
 function isViewOnce(raw) {
-    return !!(raw?.viewOnceMessage || raw?.viewOnceMessageV2 || raw?.viewOnceMessageV2Extension ||
-        raw?.ephemeralMessage?.message?.viewOnceMessage || raw?.ephemeralMessage?.message?.viewOnceMessageV2);
+    let current = raw;
+    let wrapped = false;
+
+    const wrappers = [
+        'ephemeralMessage',
+        'viewOnceMessage',
+        'viewOnceMessageV2',
+        'viewOnceMessageV2Extension',
+        'documentWithCaptionMessage'
+    ];
+
+    for (let i = 0; i < 10 && current; i++) {
+        let next = null;
+
+        for (const key of wrappers) {
+            if (current[key]?.message) {
+                if (key.startsWith('viewOnceMessage')) wrapped = true;
+                next = current[key].message;
+                break;
+            }
+        }
+
+        if (!next) break;
+        current = next;
+    }
+
+    if (wrapped) return true;
+
+    return !!(
+        current?.imageMessage?.viewOnce ||
+        current?.videoMessage?.viewOnce ||
+        current?.audioMessage?.viewOnce
+    );
 }
 
 // Carries out whichever action a feature is configured for.
