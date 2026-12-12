@@ -336,25 +336,6 @@ async function getGroupContext(sock, from, sender, suppliedMetadata, fromMe = fa
         );
         return result;
     }
-            }        );
-
-        if (!senderParticipant) {
-            console.error(
-                `[admin-check] Sender ${sender} not found among ${participants.length} participants in ${from}. ` +
-                `Sample participant shape: ${JSON.stringify(participants[0])}`
-            );
-        }
-
-        result.isAdmin = participantIsAdmin(senderParticipant);
-
-        return result;
-    } catch (error) {
-        console.error(
-            `[admin-check] groupMetadata lookup failed for ${from}:`,
-            error.message
-        );
-        return result;
-    }
 }
 
 /* QUOTED MESSAGE */
