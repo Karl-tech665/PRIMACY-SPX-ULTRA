@@ -133,11 +133,16 @@ async function getMedia(sock, msg, context, quotedInfo) {
     const cached = viewOnceCache.get(stanzaId);
 
     if (cached) {
+        console.log(`[VV] id=${stanzaId} using the disk cache.`);
         return { buffer: cached.buffer, type: cached.type, node: cached.node };
     }
 
     const chatId = context.remoteJid || msg.key.remoteJid;
     const original = store.messages[chatId]?.[stanzaId];
+
+    if (!original?.message) {
+        console.log(`[VV] id=${stanzaId} chat=${chatId} not found in the message store (cache miss AND store miss).`);
+    }
 
     if (original?.message) {
         try {
@@ -145,14 +150,19 @@ async function getMedia(sock, msg, context, quotedInfo) {
 
             if (buffer?.length) {
                 const info = extractViewOnceMedia(original.message) || quotedInfo;
-                if (info) return { buffer, type: info.type, node: info.node };
+                if (info) {
+                    console.log(`[VV] id=${stanzaId} using the stored original.`);
+                    return { buffer, type: info.type, node: info.node };
+                }
             }
         } catch (error) {
-            console.log("[VV] stored original failed:", error.message);
+            console.log(`[VV] id=${stanzaId} stored original failed:`, error.message);
         }
     }
 
     if (!quotedInfo) return null;
+
+    console.log(`[VV] id=${stanzaId} falling back to the quoted copy (least reliable - WhatsApp often strips its media keys).`);
 
     const quotedMessage = {
         key: {
