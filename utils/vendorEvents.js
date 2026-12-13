@@ -5,7 +5,6 @@ const { commands } = require("./commandLoader");
 const settingsStore = require("./settingsStore");
 const messageStore = require("./messageStore");
 const { applyStyle } = require("./style");
-const { enforceProtection } = require("./protection");
 
 const attachedSockets = new WeakSet();
 
@@ -178,24 +177,9 @@ async function handleGroupMessage(
         }
     }
 
-    // Run the protection engine after the existing anti-spam and
-    // view-once handlers. This prevents duplicate spam counting and
-    // preserves the existing view-once reveal feature.
-    const protectionText = getMessageText(msg);
-    const protectionMessage = unwrapMessage(msg.message);
-
-    const protectionHandled = await enforceProtection(
-        sock,
-        from,
-        sender,
-        msg,
-        protectionText,
-        protectionMessage
-    );
-
-    if (protectionHandled) {
-        return true;
-    }
+    // The primary index.js messages.upsert handler owns protection
+    // enforcement. Do not run it again here: duplicate listeners can issue
+    // two warnings or repeat a kick for the same incoming message.
 
     const text = getMessageText(msg);
 
