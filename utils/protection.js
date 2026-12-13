@@ -3,18 +3,36 @@
 
 const path = require("path");
 
+const ROOT = path.resolve(__dirname, "..");
+
+/*
+ * These globals are required by the existing extra-command modules.
+ * Set them before loading those modules.
+ */
+if (!global.__CORE__) {
+    global.__CORE__ = ROOT;
+}
+
+if (!global.__ROOT__) {
+    global.__ROOT__ = ROOT;
+}
+
 const database = require("../database");
 const identity = require("./identity");
-const { isBotAdmin } = require("./auth");
 const { issueWarning } = require("./warningManager");
 
 const BAD_WORDS = [
     "fuck",
+    "nigger",
     "bitch",
     "cunt",
     "asshole",
     "whore"
 ];
+
+const PROCESSED_MESSAGES = new Map();
+const DEDUPE_TTL_MS = 120000;
+const MAX_PROCESSED_MESSAGES = 4000;
 
 const MESSAGE_WRAPPERS = [
     "ephemeralMessage",
@@ -26,9 +44,33 @@ const MESSAGE_WRAPPERS = [
     "associatedChildMessage"
 ];
 
-const PROCESSED_MESSAGES = new Map();
-const DEDUPE_TTL_MS = 120000;
-const MAX_PROCESSED_MESSAGES = 4000;
+function loadHandler(fileName) {
+    try {
+        return require(
+            path.join(
+                ROOT,
+                "extra-commands",
+                "admin",
+                fileName
+            )
+        );
+    } catch (error) {
+        console.error(
+            `[PROTECTION] Could not load ${fileName}:`,
+            error.message
+        );
+
+        return null;
+    }
+}
+
+/*
+ * Existing dedicated handlers from the project.
+ */
+const antiSpamHandler = loadHandler("antispam.js");
+const antiForwardHandler = loadHandler("antiforward.js");
+const antiTagAdminsHandler = loadHandler("antitagadmins.js");
+const antiViewOnceHandler = loadHandler("antiviewonce.js");
 
 function unwrapContent(raw) {
     let current = raw || {};
@@ -222,12 +264,12 @@ function getAction(settings, key) {
     const fallback =
         key === "antibadwordAction" ? "warn" : "delete";
 
-    const configured = String(
+    const action = String(
         settings?.[key] || fallback
     ).toLowerCase();
 
-    return ["delete", "warn", "kick"].includes(configured)
-        ? configured
+    return ["delete", "warn", "kick"].includes(action)
+        ? action
         : fallback;
 }
 
@@ -258,9 +300,15 @@ async function deleteMessage(sock, group, msg) {
     }
 }
 
-async function removeMember(sock, group, sender, label) {
+async function removeMember(
+    sock,
+    group,
+    sender,
+    label,
+    botIsAdmin
+) {
     try {
-        if (!await isBotAdmin(sock, group)) {
+        if (!botIsAdmin) {
             throw new Error(
                 "The bot must be a group admin to remove members."
             );
@@ -288,7 +336,7 @@ async function removeMember(sock, group, sender, label) {
     } catch (error) {
         console.error(
             `[PROTECTION] ${label} removal failed:`,
-            error.message
+            error
         );
 
         await sock.sendMessage(group, {
@@ -315,7 +363,8 @@ async function applyAction(
     sender,
     msg,
     action,
-    label
+    label,
+    botIsAdmin
 ) {
     const selected = ["delete", "warn", "kick"].includes(
         String(action || "").toLowerCase()
@@ -346,7 +395,8 @@ async function applyAction(
             sock,
             group,
             sender,
-            label
+            label,
+            botIsAdmin
         );
 
         return true;
@@ -362,7 +412,7 @@ async function applyAction(
 
         if (!result?.success) {
             console.error(
-                "[PROTECTION] Warning could not be completed:",
+                "[PROTECTION] Warning failed:",
                 result?.error || "Unknown warning error"
             );
         }
@@ -373,36 +423,7 @@ async function applyAction(
     return false;
 }
 
-/*
- * Load the existing command handlers.
- * These modules already exist in extra-commands/admin.
- */
-function loadSpecialHandler(fileName) {
-    try {
-        return require(
-            path.join(
-                __dirname,
-                "..",
-                "extra-commands",
-                "admin",
-                fileName
-            )
-        );
-    } catch (error) {
-        console.error(
-            `[PROTECTION] Could not load ${fileName}:`,
-            error.message
-        );
-
-        return null;
-    }
-}
-
-const antiSpamCommand = loadSpecialHandler("antispam.js");
-const antiTagAdminsCommand = loadSpecialHandler("antitagadmins.js");
-const antiViewOnceCommand = loadSpecialHandler("antiviewonce.js");
-
-async function runSpecialHandlers(
+async function runDedicatedHandlers(
     sock,
     msg,
     group,
@@ -410,38 +431,14 @@ async function runSpecialHandlers(
     metadata
 ) {
     /*
-     * Anti-view-once:
-     * Preserves the existing reveal behavior.
+     * Anti-tag-admins uses its own JSON settings.
      */
     if (
-        typeof antiViewOnceCommand?.handleAntiviewonce === "function"
+        typeof antiTagAdminsHandler?.handleMessage === "function"
     ) {
         try {
             const handled =
-                await antiViewOnceCommand.handleAntiviewonce(
-                    sock,
-                    msg
-                );
-
-            if (handled) return true;
-        } catch (error) {
-            console.error(
-                "[PROTECTION] Anti-view-once handler failed:",
-                error
-            );
-        }
-    }
-
-    /*
-     * Anti-tag-admins:
-     * Uses the existing identity-aware handler and its JSON settings.
-     */
-    if (
-        typeof antiTagAdminsCommand?.handleMessage === "function"
-    ) {
-        try {
-            const handled =
-                await antiTagAdminsCommand.handleMessage(
+                await antiTagAdminsHandler.handleMessage(
                     sock,
                     msg,
                     metadata,
@@ -452,22 +449,21 @@ async function runSpecialHandlers(
             if (handled) return true;
         } catch (error) {
             console.error(
-                "[PROTECTION] Anti-tag-admins handler failed:",
+                "[PROTECTION] AntiTagAdmins failed:",
                 error
             );
         }
     }
 
     /*
-     * Anti-spam:
-     * Preserves its own limit, time-window and action settings.
+     * Anti-spam keeps its own configured threshold and action.
      */
     if (
-        typeof antiSpamCommand?.handleAntispam === "function"
+        typeof antiSpamHandler?.handleAntispam === "function"
     ) {
         try {
             const handled =
-                await antiSpamCommand.handleAntispam(
+                await antiSpamHandler.handleAntispam(
                     sock,
                     msg
                 );
@@ -475,7 +471,29 @@ async function runSpecialHandlers(
             if (handled) return true;
         } catch (error) {
             console.error(
-                "[PROTECTION] Anti-spam handler failed:",
+                "[PROTECTION] AntiSpam failed:",
+                error
+            );
+        }
+    }
+
+    /*
+     * Anti-forward uses its own database settings and warning counter.
+     */
+    if (
+        typeof antiForwardHandler?.handleAntiforward === "function"
+    ) {
+        try {
+            const handled =
+                await antiForwardHandler.handleAntiforward(
+                    sock,
+                    msg
+                );
+
+            if (handled) return true;
+        } catch (error) {
+            console.error(
+                "[PROTECTION] AntiForward failed:",
                 error
             );
         }
@@ -504,9 +522,38 @@ async function enforceProtection(
             return false;
         }
 
+        if (alreadyProcessed(msg)) {
+            return false;
+        }
+
+        const raw = msg.message || message || {};
+
         /*
-         * Fetch group roles using the project's identity helper.
-         * If WhatsApp metadata cannot be checked, fail safely.
+         * Preserve the existing anti-view-once reveal feature.
+         * It is not a delete/warn/kick filter.
+         */
+        if (
+            typeof antiViewOnceHandler?.handleAntiviewonce === "function"
+        ) {
+            try {
+                const handled =
+                    await antiViewOnceHandler.handleAntiviewonce(
+                        sock,
+                        msg
+                    );
+
+                if (handled) return true;
+            } catch (error) {
+                console.error(
+                    "[PROTECTION] AntiViewOnce failed:",
+                    error
+                );
+            }
+        }
+
+        /*
+         * Resolve admin status using the project's LID-aware identity helper.
+         * If metadata cannot be obtained, do not punish anyone.
          */
         const roles = await identity.groupRoles(
             sock,
@@ -515,13 +562,10 @@ async function enforceProtection(
             msg
         );
 
-        if (
-            !roles ||
-            roles.error ||
-            !roles.groupMetadata
-        ) {
+        if (!roles?.groupMetadata || roles.error) {
             console.warn(
-                "[PROTECTION] Group metadata unavailable; skipping enforcement."
+                "[PROTECTION] Group metadata unavailable; enforcement skipped:",
+                roles?.error || "No group metadata"
             );
 
             return false;
@@ -531,14 +575,10 @@ async function enforceProtection(
             return false;
         }
 
-        if (alreadyProcessed(msg)) {
-            return false;
-        }
-
         /*
-         * Run the existing dedicated protection handlers.
+         * Run existing dedicated protection handlers.
          */
-        const specialHandled = await runSpecialHandlers(
+        const specialHandled = await runDedicatedHandlers(
             sock,
             msg,
             from,
@@ -556,13 +596,13 @@ async function enforceProtection(
         const enabled = key =>
             settings[key] === true;
 
-        const raw = msg.message || message || {};
         const content = unwrapContent(message || raw);
         const body = String(
             text || extractText(content) || ""
         ).trim();
 
         const kind = mediaKind(content);
+        const botIsAdmin = roles.isBotAdmin === true;
 
         /*
          * ANTI-GROUP-MENTION
@@ -577,7 +617,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antigroupmentionAction"),
-                "GROUP STATUS MENTION DETECTED"
+                "GROUP STATUS MENTION DETECTED",
+                botIsAdmin
             );
         }
 
@@ -598,7 +639,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antilinkAction"),
-                "LINK DETECTED"
+                "LINK DETECTED",
+                botIsAdmin
             );
         }
 
@@ -619,7 +661,8 @@ async function enforceProtection(
                     sender,
                     msg,
                     getAction(settings, "antitagAction"),
-                    "MASS TAG DETECTED"
+                    "MASS TAG DETECTED",
+                    botIsAdmin
                 );
             }
         }
@@ -637,7 +680,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antistickerAction"),
-                "STICKER NOT ALLOWED"
+                "STICKER NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -654,7 +698,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antigifAction"),
-                "GIF NOT ALLOWED"
+                "GIF NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -671,7 +716,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antivideoAction"),
-                "VIDEO NOT ALLOWED"
+                "VIDEO NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -688,7 +734,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antiimageAction"),
-                "IMAGE NOT ALLOWED"
+                "IMAGE NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -705,7 +752,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "antiaudioAction"),
-                "AUDIO NOT ALLOWED"
+                "AUDIO NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -722,7 +770,8 @@ async function enforceProtection(
                 sender,
                 msg,
                 getAction(settings, "anticontactAction"),
-                "CONTACT NOT ALLOWED"
+                "CONTACT NOT ALLOWED",
+                botIsAdmin
             );
         }
 
@@ -736,7 +785,11 @@ async function enforceProtection(
             const customWords =
                 typeof database.getBadWords === "function"
                     ? database.getBadWords(from)
-                    : [];
+                    : (
+                        Array.isArray(settings.badwords)
+                            ? settings.badwords
+                            : []
+                    );
 
             const words = [
                 ...BAD_WORDS,
@@ -747,7 +800,7 @@ async function enforceProtection(
                 .map(word => String(word || "").trim())
                 .filter(Boolean);
 
-            const matched = words.some(word =>
+            const matched = words.find(word =>
                 containsWord(body, word)
             );
 
@@ -758,7 +811,8 @@ async function enforceProtection(
                     sender,
                     msg,
                     getAction(settings, "antibadwordAction"),
-                    "PROHIBITED LANGUAGE"
+                    "PROHIBITED LANGUAGE",
+                    botIsAdmin
                 );
             }
         }
