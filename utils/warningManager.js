@@ -2,15 +2,13 @@
 'use strict';
 
 const database = require('../database');
-const config = require('../config');
 const identity = require('./identity');
+const { isBotAdmin } = require('./auth');
 
-function maxWarnings() {
-    const value = Number(config.maxWarnings);
+const DEFAULT_WARNING_LIMIT = 3;
 
-    return Number.isFinite(value) && value > 0
-        ? Math.floor(value)
-        : 3;
+function getWarningLimit() {
+    return DEFAULT_WARNING_LIMIT;
 }
 
 function userNumber(jid) {
@@ -21,14 +19,13 @@ function userNumber(jid) {
 
 function buildWarningText(user, reason, count, limit) {
     const remaining = Math.max(0, limit - count);
-    const tag = `@${userNumber(user)}`;
 
     return [
         '╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣',
         '┃',
         '┃ ⚠️ 𝐖𝐀𝐑𝐍𝐈𝐍𝐆 — 𝐑𝐔𝐋𝐄 𝐕𝐈𝐎𝐋𝐀𝐓𝐈𝐎𝐍 ❌',
         '┃',
-        `┃ 👤 ${tag}`,
+        `┃ 👤 @${userNumber(user)}`,
         `┃ 📝 ${String(reason || 'Breaking group rules').trim()}`,
         `┃ ⚠️ Warnings: ${count}/${limit}`,
         `┃ ➤ Remaining warns: ${remaining}`,
@@ -41,13 +38,7 @@ function buildWarningText(user, reason, count, limit) {
     ].join('\n');
 }
 
-async function issueWarning(
-    sock,
-    group,
-    user,
-    reason,
-    options = {}
-) {
+async function issueWarning(sock, group, user, reason, options = {}) {
     if (!group || !group.endsWith('@g.us')) {
         throw new Error('Warnings can only be issued in a group.');
     }
@@ -65,14 +56,14 @@ async function issueWarning(
             new Set()
         );
 
-        for (const id of ids || []) {
+        for (const id of ids) {
             aliases.add(`${id}@s.whatsapp.net`);
             aliases.add(`${id}@lid`);
             aliases.add(`${id}@hosted.lid`);
         }
     } catch (error) {
         console.warn(
-            '[WARNING] Could not resolve member aliases:',
+            '[WARNING] Member identity lookup failed:',
             error.message
         );
     }
@@ -81,8 +72,8 @@ async function issueWarning(
     let highestCount = 0;
 
     for (const candidate of aliases) {
-        const existing = database.getWarnings(group, candidate);
-        const count = Number(existing?.count) || 0;
+        const record = database.getWarnings(group, candidate);
+        const count = Number(record?.count) || 0;
 
         if (count > highestCount) {
             highestCount = count;
@@ -90,7 +81,7 @@ async function issueWarning(
         }
     }
 
-    const limit = maxWarnings();
+    const limit = getWarningLimit();
 
     const record = database.addWarning(
         group,
@@ -99,10 +90,10 @@ async function issueWarning(
     );
 
     if (!record || !Number.isFinite(Number(record.count))) {
-        throw new Error('The warning could not be saved to the database.');
+        throw new Error('Could not save the warning.');
     }
 
-    const count = Math.max(1, Number(record.count));
+    const count = Number(record.count);
 
     await sock.sendMessage(
         group,
@@ -120,26 +111,23 @@ async function issueWarning(
 
     if (count >= limit) {
         try {
-            const { isBotAdmin } = require('./auth');
-
             if (!await isBotAdmin(sock, group)) {
-                removalError =
-                    'The warning limit was reached, but the bot is not a group admin.';
-            } else {
-                await sock.groupParticipantsUpdate(
-                    group,
-                    [user],
-                    'remove'
+                throw new Error(
+                    'The bot must be a group admin to remove this member.'
                 );
-
-                database.clearWarnings(group, warningUser);
-                removed = true;
             }
+
+            await sock.groupParticipantsUpdate(
+                group,
+                [user],
+                'remove'
+            );
+
+            database.clearWarnings(group, warningUser);
+            removed = true;
         } catch (error) {
             removalError = error.message;
-        }
 
-        if (removalError) {
             await sock.sendMessage(group, {
                 text:
                     `⚠️ Warning limit reached for @${userNumber(user)}, ` +
@@ -159,7 +147,7 @@ async function issueWarning(
 }
 
 module.exports = {
-    maxWarnings,
+    getWarningLimit,
     buildWarningText,
     issueWarning
 };
