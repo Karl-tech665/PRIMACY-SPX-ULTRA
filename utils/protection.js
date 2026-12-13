@@ -3,22 +3,80 @@
 
 const { isAdmin, isBotAdmin } = require('./auth');
 const database = require('../database');
-const config = require('../config');
+const { issueWarning } = require('./warningManager');
 
 const BAD_WORDS = ['fuck', 'nigger', 'bitch', 'cunt', 'asshole', 'whore'];
+const PROCESSED_MESSAGES = new Map();
+const DEDUPE_TTL_MS = 2 * 60 * 1000;
+
+function unwrapContent(raw) {
+    let current = raw || {};
+    const wrappers = [
+        'ephemeralMessage',
+        'viewOnceMessage',
+        'viewOnceMessageV2',
+        'viewOnceMessageV2Extension',
+        'documentWithCaptionMessage',
+        'editedMessage',
+        'associatedChildMessage'
+    ];
+
+    for (let depth = 0; depth < 12; depth++) {
+        let next = null;
+        for (const key of wrappers) {
+            if (current?.[key]?.message) {
+                next = current[key].message;
+                break;
+            }
+        }
+        if (!next) break;
+        current = next;
+    }
+    return current;
+}
+
+function findMessageField(raw, field) {
+    let current = raw || {};
+    const wrappers = [
+        'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2',
+        'viewOnceMessageV2Extension', 'documentWithCaptionMessage',
+        'editedMessage', 'associatedChildMessage'
+    ];
+
+    for (let depth = 0; depth < 12; depth++) {
+        if (current?.[field]) return current[field];
+
+        let next = null;
+        for (const key of wrappers) {
+            if (current?.[key]?.message) {
+                next = current[key].message;
+                break;
+            }
+        }
+        if (!next) break;
+        current = next;
+    }
+    return null;
+}
 
 function mediaKind(message) {
-    if (!message) return null;
-    if (message.stickerMessage) return 'sticker';
-    if (message.imageMessage) return 'image';
+    const content = unwrapContent(message);
+    if (!content) return null;
 
-    if (message.videoMessage) {
-        return message.videoMessage.gifPlayback ? 'gif' : 'video';
+    if (content.stickerMessage || content.lottieStickerMessage) {
+        return 'sticker';
+    }
+    if (content.imageMessage) return 'image';
+
+    if (content.videoMessage) {
+        return content.videoMessage.gifPlayback === true
+            ? 'gif'
+            : 'video';
     }
 
-    if (message.audioMessage) return 'audio';
+    if (content.audioMessage) return 'audio';
 
-    if (message.contactMessage || message.contactsArrayMessage) {
+    if (content.contactMessage || content.contactsArrayMessage) {
         return 'contact';
     }
 
@@ -26,69 +84,104 @@ function mediaKind(message) {
 }
 
 function isViewOnce(raw) {
-    let current = raw;
-    let wrapped = false;
+    const content = unwrapContent(raw);
 
-    const wrappers = [
-        'ephemeralMessage',
-        'viewOnceMessage',
-        'viewOnceMessageV2',
-        'viewOnceMessageV2Extension',
-        'documentWithCaptionMessage'
-    ];
+    const wrapped = Boolean(
+        findMessageField(raw, 'viewOnceMessage') ||
+        findMessageField(raw, 'viewOnceMessageV2') ||
+        findMessageField(raw, 'viewOnceMessageV2Extension')
+    );
 
-    for (let depth = 0; depth < 10 && current; depth++) {
-        let next = null;
+    return wrapped || Boolean(
+        content?.imageMessage?.viewOnce ||
+        content?.videoMessage?.viewOnce ||
+        content?.audioMessage?.viewOnce
+    );
+}
 
-        for (const key of wrappers) {
-            if (current[key]?.message) {
-                if (key.startsWith('viewOnceMessage')) {
-                    wrapped = true;
-                }
+function isGroupStatusMention(raw) {
+    return Boolean(
+        findMessageField(raw, 'groupStatusMentionMessage')
+    );
+}
 
-                next = current[key].message;
-                break;
+function getContextInfo(message) {
+    const content = unwrapContent(message);
+
+    return (
+        content?.extendedTextMessage?.contextInfo ||
+        content?.imageMessage?.contextInfo ||
+        content?.videoMessage?.contextInfo ||
+        content?.documentMessage?.contextInfo ||
+        content?.audioMessage?.contextInfo ||
+        content?.stickerMessage?.contextInfo ||
+        content?.messageContextInfo ||
+        {}
+    );
+}
+
+function containsWord(text, word) {
+    const escaped = String(word)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\s+/g, '\\s+');
+
+    if (!escaped) return false;
+
+    return new RegExp(
+        `(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`,
+        'iu'
+    ).test(text);
+}
+
+function messageKey(msg) {
+    const key = msg?.key || {};
+
+    if (!key.id || !key.remoteJid) return null;
+
+    return `${key.remoteJid}|${key.id}|${key.participant || ''}`;
+}
+
+function alreadyProcessed(msg) {
+    const key = messageKey(msg);
+    if (!key) return false;
+
+    const now = Date.now();
+
+    if (PROCESSED_MESSAGES.size > 4000) {
+        for (const [id, at] of PROCESSED_MESSAGES) {
+            if (now - at > DEDUPE_TTL_MS) {
+                PROCESSED_MESSAGES.delete(id);
             }
         }
 
-        if (!next) break;
-        current = next;
+        while (PROCESSED_MESSAGES.size > 3000) {
+            PROCESSED_MESSAGES.delete(
+                PROCESSED_MESSAGES.keys().next().value
+            );
+        }
     }
 
-    return wrapped || Boolean(
-        current?.imageMessage?.viewOnce ||
-        current?.videoMessage?.viewOnce ||
-        current?.audioMessage?.viewOnce
-    );
+    const previous = PROCESSED_MESSAGES.get(key);
+
+    if (previous && now - previous < DEDUPE_TTL_MS) {
+        return true;
+    }
+
+    PROCESSED_MESSAGES.set(key, now);
+    return false;
 }
 
-function warningText(sender, reason, warningCount, maxWarnings) {
-    const remaining = Math.max(0, maxWarnings - warningCount);
-    const tag = `@${String(sender).split('@')[0].split(':')[0]}`;
-
-    return (
-        '╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n' +
-        '┃ ⚠️ 𝐖𝐀𝐑𝐍𝐈𝐍𝐆 — 𝐑𝐔𝐋𝐄 𝐕𝐈𝐎𝐋𝐀𝐓𝐈𝐎𝐍 ❌\n' +
-        '┃\n' +
-        `┃ 👤 ${tag}\n` +
-        `┃ 📝 ${reason}\n` +
-        `┃ ⚠️ Warnings: ${warningCount}/${maxWarnings}\n` +
-        `┃ ➤ Remaining warns: ${remaining}\n` +
-        (remaining === 0
-            ? '┃ 🚫 Warning limit reached. Removal will be attempted.\n'
-            : '┃ Please follow the group rules.\n') +
-        '╰━━━━━━━━━━━━━━━━⬣\n\n' +
-        '> Powered by ⚜️PRIME⚜️'
-    );
-}
-
-async function deleteMessage(sock, from, msg) {
+async function deleteMessage(sock, group, msg) {
     try {
-        await sock.sendMessage(from, { delete: msg.key });
+        await sock.sendMessage(group, {
+            delete: msg.key
+        });
+
         return true;
     } catch (error) {
         console.error(
-            '[PROTECTION] Message deletion failed:',
+            '[PROTECTION] Could not delete message:',
             error.message
         );
 
@@ -96,89 +189,89 @@ async function deleteMessage(sock, from, msg) {
     }
 }
 
-async function applyAction(sock, from, sender, msg, action, label) {
-    await deleteMessage(sock, from, msg);
-
-    if (action === 'delete') {
-        return true;
-    }
-
-    if (action === 'kick') {
-        let removed = false;
-
-        try {
-            if (await isBotAdmin(sock, from)) {
-                await sock.groupParticipantsUpdate(
-                    from,
-                    [sender],
-                    'remove'
-                );
-
-                removed = true;
-            }
-        } catch (error) {
-            console.error(
-                `[PROTECTION] ${label} removal failed:`,
-                error.message
+async function removeMember(sock, group, sender, label) {
+    try {
+        if (!await isBotAdmin(sock, group)) {
+            throw new Error(
+                'The bot must be a group admin to remove members.'
             );
         }
 
-        await sock.sendMessage(from, {
-            text: removed
-                ? `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n┃ 🚫 ${label}\n┃ @${sender.split('@')[0].split(':')[0]} was removed.\n╰━━━━━━━━━━━━━━━━⬣\n\n> Powered by ⚜️PRIME⚜️`
-                : `⚠️ ${label}: @${sender.split('@')[0].split(':')[0]} triggered protection, but I could not remove them. Make me a group admin.`,
+        await sock.groupParticipantsUpdate(
+            group,
+            [sender],
+            'remove'
+        );
+
+        await sock.sendMessage(group, {
+            text:
+                `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                `┃ 🚫 ${label}\n` +
+                `┃ @${String(sender).split('@')[0].split(':')[0]} was removed.\n` +
+                `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+                '> Powered by ⚜️PRIME⚜️',
             mentions: [sender]
         });
 
         return true;
-    }
-
-    if (action === 'warn') {
-        const maxWarnings = Math.max(
-            1,
-            Number(config.maxWarnings) || 3
+    } catch (error) {
+        console.error(
+            `[PROTECTION] ${label} removal failed:`,
+            error.message
         );
 
-        const warning = database.addWarning(
-            from,
+        await sock.sendMessage(group, {
+            text:
+                `⚠️ ${label}: @${String(sender).split('@')[0].split(':')[0]} ` +
+                `triggered protection, but removal failed: ${error.message}`,
+            mentions: [sender]
+        }).catch(() => {});
+
+        return false;
+    }
+}
+
+async function applyAction(
+    sock,
+    group,
+    sender,
+    msg,
+    action,
+    label
+) {
+    const normalized = ['delete', 'warn', 'kick'].includes(
+        String(action).toLowerCase()
+    )
+        ? String(action).toLowerCase()
+        : 'delete';
+
+    await deleteMessage(sock, group, msg);
+
+    if (normalized === 'delete') {
+        return true;
+    }
+
+    if (normalized === 'kick') {
+        await removeMember(sock, group, sender, label);
+        return true;
+    }
+
+    try {
+        await issueWarning(
+            sock,
+            group,
             sender,
             label
         );
+    } catch (error) {
+        console.error(
+            '[PROTECTION] Warning failed:',
+            error.message
+        );
 
-        const count = Number(warning?.count) || 1;
-
-        await sock.sendMessage(from, {
-            text: warningText(
-                sender,
-                label,
-                count,
-                maxWarnings
-            ),
-            mentions: [sender]
-        });
-
-        if (count >= maxWarnings) {
-            try {
-                if (await isBotAdmin(sock, from)) {
-                    await sock.groupParticipantsUpdate(
-                        from,
-                        [sender],
-                        'remove'
-                    );
-
-                    database.clearWarnings(from, sender);
-                } else {
-                    await sock.sendMessage(from, {
-                        text: '⚠️ The warning limit was reached, but I cannot remove the member until I am a group admin.'
-                    });
-                }
-            } catch (error) {
-                console.error(
-                    '[PROTECTION] Warning-limit removal failed:',
-                    error.message
-                );
-            }
-        }
+        await sock.sendMessage(group, {
+            text: `⚠️ ${label}: I could not record the warning: ${error.message}`
+        }).catch(() => {});
     }
 
     return true;
@@ -193,13 +286,19 @@ async function enforceProtection(
     message
 ) {
     try {
-        if (!from?.endsWith('@g.us') || !msg?.key || !sender) {
+        if (
+            !from?.endsWith('@g.us') ||
+            !msg?.key ||
+            !sender ||
+            msg.key.fromMe
+        ) {
             return false;
         }
 
-        if (msg.key.fromMe) return false;
+        // Prevent the same message being actioned by both event listeners.
+        if (alreadyProcessed(msg)) return false;
 
-        // Group administrators are exempt.
+        // Admins are exempt. The auth helper resolves phone/LID aliases.
         if (await isAdmin(sock, from, sender, msg)) {
             return false;
         }
@@ -208,26 +307,47 @@ async function enforceProtection(
 
         const enabled = key => settings[key] === true;
 
-        const actionOf = (
-            key,
-            allowed = ['delete', 'warn', 'kick']
-        ) => {
-            const action = String(
-                settings[key] || 'delete'
+        const actionOf = key => {
+            const fallback =
+                key === 'antibadwordAction' ? 'warn' : 'delete';
+
+            const value = String(
+                settings[key] || fallback
             ).toLowerCase();
 
-            return allowed.includes(action)
-                ? action
-                : 'delete';
+            return ['delete', 'warn', 'kick'].includes(value)
+                ? value
+                : fallback;
         };
 
-        const raw = msg.message;
-        const kind = mediaKind(message);
+        const raw = msg.message || message || {};
+        const content = unwrapContent(message || raw);
+        const kind = mediaKind(content);
+        const body = String(text || '').trim();
+
+        // WhatsApp group status mention notification.
+        if (
+            enabled('antigroupmention') &&
+            isGroupStatusMention(raw)
+        ) {
+            return applyAction(
+                sock,
+                from,
+                sender,
+                msg,
+                actionOf('antigroupmentionAction'),
+                'GROUP STATUS MENTION DETECTED'
+            );
+        }
 
         const linkRegex =
-            /(?:https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|telegram\.me\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]+\.(?:com|net|org|io|co|me|app|gg|xyz|info)\b)/i;
+            /(?:https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|telegram\.me\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]+\.(?:com|net|org|io|co|me|app|gg|xyz|info|dev|site|online)\b)/i;
 
-        if (enabled('antilink') && text && linkRegex.test(text)) {
+        if (
+            enabled('antilink') &&
+            body &&
+            linkRegex.test(body)
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -239,35 +359,32 @@ async function enforceProtection(
         }
 
         if (enabled('antitag')) {
-            const context =
-                message?.extendedTextMessage?.contextInfo || {};
+            const mentions =
+                getContextInfo(content).mentionedJid || [];
 
-            const mentions = context.mentionedJid || [];
-
-            if (mentions.length >= 5) {
+            if (
+                Array.isArray(mentions) &&
+                mentions.length >= 5
+            ) {
                 return applyAction(
                     sock,
                     from,
                     sender,
                     msg,
-                    actionOf('antitagAction', ['delete', 'kick']),
+                    actionOf('antitagAction'),
                     'MASS TAG DETECTED'
                 );
             }
         }
 
-        if (enabled('antiviewonce') && isViewOnce(raw)) {
-            return applyAction(
-                sock,
-                from,
-                sender,
-                msg,
-                actionOf('antiviewonceAction'),
-                'VIEW-ONCE MEDIA'
-            );
-        }
+        // AntiViewOnce has its own reveal handler in vendorEvents.js.
+        // Do not delete view-once media here: index.js also invokes this
+        // engine, and that could race with the reveal/download operation.
 
-        if (enabled('antisticker') && kind === 'sticker') {
+        if (
+            enabled('antisticker') &&
+            kind === 'sticker'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -278,7 +395,10 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('antigif') && kind === 'gif') {
+        if (
+            enabled('antigif') &&
+            kind === 'gif'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -289,7 +409,10 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('antivideo') && kind === 'video') {
+        if (
+            enabled('antivideo') &&
+            kind === 'video'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -300,7 +423,10 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('antiimage') && kind === 'image') {
+        if (
+            enabled('antiimage') &&
+            kind === 'image'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -311,7 +437,10 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('antiaudio') && kind === 'audio') {
+        if (
+            enabled('antiaudio') &&
+            kind === 'audio'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -322,7 +451,10 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('anticontact') && kind === 'contact') {
+        if (
+            enabled('anticontact') &&
+            kind === 'contact'
+        ) {
             return applyAction(
                 sock,
                 from,
@@ -333,7 +465,7 @@ async function enforceProtection(
             );
         }
 
-        if (enabled('antibadword') && text) {
+        if (enabled('antibadword') && body) {
             const customWords =
                 typeof database.getBadWords === 'function'
                     ? database.getBadWords(from)
@@ -343,12 +475,16 @@ async function enforceProtection(
                             : []
                     );
 
-            const words = [...BAD_WORDS, ...customWords]
-                .map(word => String(word).trim().toLowerCase())
+            const words = [
+                ...BAD_WORDS,
+                ...(Array.isArray(customWords) ? customWords : [])
+            ]
+                .map(word => String(word || '').trim())
                 .filter(Boolean);
 
-            const lower = text.toLowerCase();
-            const matched = words.find(word => lower.includes(word));
+            const matched = words.find(
+                word => containsWord(body, word)
+            );
 
             if (matched) {
                 return applyAction(
@@ -362,14 +498,21 @@ async function enforceProtection(
             }
         }
 
-        // Anti-spam is handled by the existing antispam command hook.
-        // Keeping it here too would count each message twice.
         return false;
-
     } catch (error) {
-        console.error('[PROTECTION] Enforcement error:', error);
+        console.error(
+            '[PROTECTION] Enforcement error:',
+            error
+        );
+
         return false;
     }
 }
 
-module.exports = { enforceProtection };
+module.exports = {
+    enforceProtection,
+    unwrapContent,
+    mediaKind,
+    isViewOnce,
+    isGroupStatusMention
+};
