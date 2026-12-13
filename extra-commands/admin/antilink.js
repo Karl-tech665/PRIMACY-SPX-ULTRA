@@ -19,7 +19,13 @@ module.exports = {
         react
       } = extra;
       const gs = database.getGroupSettings(from);
-      const sub = (args[0] || '').toLowerCase();
+
+      // Accept both ".antilink warn" and ".antilink set warn" - the
+      // latter isn't documented anywhere, but it's an easy typo to make
+      // coming from other commands that do use "set", so no reason to
+      // reject it instead of just ignoring the word.
+      const rawArgs = args[0]?.toLowerCase() === 'set' ? args.slice(1) : args;
+      const sub = (rawArgs[0] || '').toLowerCase();
 
       // ── No args / status ──────────────────────────────────────────────
       if (!sub || sub === 'status') {
