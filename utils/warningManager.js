@@ -2,27 +2,56 @@
 "use strict";
 
 const database = require("../database");
-const config = require("../config/config");
+const config = require("../config");
 
 const DEFAULT_MAX_WARNINGS = 3;
 
 function getMaxWarnings(group, override) {
-    const settings = database.getGroupSettings(group) || {};
-    const configured =
-        Number(override) ||
-        Number(settings.maxWarnings) ||
-        Number(config.maxWarnings) ||
-        DEFAULT_MAX_WARNINGS;
+    const settings = group
+        ? database.getGroupSettings(group) || {}
+        : {};
 
-    return Number.isFinite(configured) && configured > 0
-        ? Math.floor(configured)
-        : DEFAULT_MAX_WARNINGS;
+    const candidates = [
+        override,
+        settings.maxWarnings,
+        config.maxWarnings,
+        DEFAULT_MAX_WARNINGS
+    ];
+
+    for (const candidate of candidates) {
+        const value = Number(candidate);
+
+        if (Number.isFinite(value) && value > 0) {
+            return Math.floor(value);
+        }
+    }
+
+    return DEFAULT_MAX_WARNINGS;
 }
 
 function getUserNumber(jid) {
     return String(jid || "")
         .split("@")[0]
         .split(":")[0];
+}
+
+function buildWarningMessage(user, reason, count, maxWarnings) {
+    const remaining = Math.max(0, maxWarnings - count);
+    const number = getUserNumber(user);
+    const label = String(reason || "GROUP RULE VIOLATION");
+
+    return [
+        "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
+        `┃ 𝐖𝐀𝐑𝐍𝐈𝐍𝐆⚠ ${label.toUpperCase()} ❌`,
+        "┃",
+        `┃ @${number}, this is not allowed here.`,
+        `┃ Reason: ${label}`,
+        `┃ Warnings: ${count}/${maxWarnings}`,
+        `┃ Remaining warns: ${remaining}`,
+        "╰━━━━━━━━━━━━━━━━⬣",
+        "",
+        "> Powered by ⚜️PRIME⚜️"
+    ].join("\n");
 }
 
 async function issueWarning(sock, group, user, reason, options = {}) {
@@ -38,16 +67,23 @@ async function issueWarning(sock, group, user, reason, options = {}) {
         options.maxWarnings
     );
 
+    const warningReason = String(
+        reason || "Group rule violation"
+    );
+
     let warningData;
 
     try {
         warningData = database.addWarning(
             group,
             user,
-            String(reason || "Group rule violation")
+            warningReason
         );
     } catch (error) {
-        console.error("[WARNING MANAGER] Database error:", error.message);
+        console.error(
+            "[WARNING MANAGER] Could not save warning:",
+            error
+        );
 
         return {
             success: false,
@@ -61,6 +97,7 @@ async function issueWarning(sock, group, user, reason, options = {}) {
 
     if (count >= maxWarnings) {
         let removed = false;
+        let removalError = null;
 
         try {
             await sock.groupParticipantsUpdate(
@@ -71,24 +108,32 @@ async function issueWarning(sock, group, user, reason, options = {}) {
 
             removed = true;
         } catch (error) {
-            console.error("[WARNING MANAGER] Removal failed:", error.message);
+            removalError = error;
+
+            console.error(
+                "[WARNING MANAGER] Could not remove member:",
+                error
+            );
         }
 
         if (removed) {
             try {
                 database.clearWarnings(group, user);
             } catch (error) {
-                console.error("[WARNING MANAGER] Warning reset failed:", error.message);
+                console.error(
+                    "[WARNING MANAGER] Could not clear warnings:",
+                    error
+                );
             }
         }
 
-        const text = removed
+        const message = removed
             ? [
                 "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
                 "┃ 🚫 𝐖𝐀𝐑𝐍𝐈𝐍𝐆 𝐋𝐈𝐌𝐈𝐓 𝐑𝐄𝐀𝐂𝐇𝐄𝐃",
                 "┃",
                 `┃ @${number} has been removed from the group.`,
-                `┃ Reason: ${reason || "Group rule violation"}`,
+                `┃ Reason: ${warningReason}`,
                 `┃ Warnings: ${count}/${maxWarnings}`,
                 "╰━━━━━━━━━━━━━━━━⬣",
                 "",
@@ -100,47 +145,50 @@ async function issueWarning(sock, group, user, reason, options = {}) {
                 "┃",
                 `┃ @${number} reached the warning limit.`,
                 "┃ I could not remove this member.",
-                "┃ Please make the bot a group admin.",
+                "┃ Make the bot a group admin to enable removal.",
                 `┃ Warnings: ${count}/${maxWarnings}`,
                 "╰━━━━━━━━━━━━━━━━⬣",
                 "",
                 "> Powered by ⚜️PRIME⚜️"
             ].join("\n");
 
-        await sock.sendMessage(group, {
-            text,
-            mentions: [user]
-        });
+        try {
+            await sock.sendMessage(group, {
+                text: message,
+                mentions: [user]
+            });
+        } catch (error) {
+            console.error(
+                "[WARNING MANAGER] Could not send limit message:",
+                error
+            );
+        }
 
         return {
             success: true,
             removed,
             count,
             remaining: 0,
-            maxWarnings
+            maxWarnings,
+            error: removalError?.message || null
         };
     }
 
-    const text = [
-        "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
-        `┃ ⚠️ 𝐖𝐀𝐑𝐍𝐈𝐍𝐆: ${String(reason || "RULE VIOLATION").toUpperCase()}`,
-        "┃",
-        `┃ @${number}, this is not allowed here.`,
-        `┃ Reason: ${reason || "Group rule violation"}`,
-        `┃ Warnings: ${count}/${maxWarnings}`,
-        `┃ Remaining warns: ${remaining}`,
-        "╰━━━━━━━━━━━━━━━━⬣",
-        "",
-        "> Powered by ⚜️PRIME⚜️"
-    ].join("\n");
-
     try {
         await sock.sendMessage(group, {
-            text,
+            text: buildWarningMessage(
+                user,
+                warningReason,
+                count,
+                maxWarnings
+            ),
             mentions: [user]
         });
     } catch (error) {
-        console.error("[WARNING MANAGER] Message send failed:", error.message);
+        console.error(
+            "[WARNING MANAGER] Could not send warning:",
+            error
+        );
 
         return {
             success: false,
