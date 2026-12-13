@@ -1,177 +1,265 @@
 
-const fs = require("fs");
-const path = require("path");
-const database = require("../../database");
+'use strict';
 
-const DATA_DIR = path.join(__dirname, "../../data");
+const fs = require('fs');
+const path = require('path');
+const database = require('../../database');
 
-const ANTIBOT_PATH = path.join(DATA_DIR, "antibot.json");
-const ANTIDEL_PATH = path.join(DATA_DIR, "antidelete.json");
-const ANTIEDIT_PATH = path.join(DATA_DIR, "antiedit.json");
+const DATA_DIR = path.join(__dirname, '../../data');
+
+const ANTIDELETE_PATH = path.join(DATA_DIR, 'antidelete.json');
+const ANTIEDIT_PATH = path.join(DATA_DIR, 'antiedit.json');
+const ANTITAGADMINS_PATH = path.join(DATA_DIR, 'antitagadmins.json');
+
+const DB_FEATURES = [
+    { key: 'antilink', label: '🔗 Anti-Link' },
+    { key: 'antiSpam', label: '🛡️ Anti-Spam' },
+    { key: 'antibadword', label: '🤬 Anti-Badword' },
+    { key: 'antiimage', label: '🖼️ Anti-Image' },
+    { key: 'antiaudio', label: '🔇 Anti-Audio' },
+    { key: 'antisticker', label: '🎭 Anti-Sticker' },
+    { key: 'antigif', label: '🎞️ Anti-GIF' },
+    { key: 'antivideo', label: '🎬 Anti-Video' },
+    { key: 'anticontact', label: '📇 Anti-Contact' },
+    { key: 'antitag', label: '📛 Anti-Mass-Tag' },
+    { key: 'antigroupmention', label: '📌 Anti-Group Mention' },
+    { key: 'antibot', label: '🤖 Anti-Bot' },
+    { key: 'antidemote', label: '⬇️ Anti-Demote' },
+    { key: 'antipromote', label: '⬆️ Anti-Promote' },
+    { key: 'antiviewonce', label: '👁️ Anti-View-Once Reveal' }
+];
 
 function loadJson(filePath) {
-  try {
-    if (!fs.existsSync(filePath)) {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, "{}");
-    }
+    try {
+        fs.mkdirSync(path.dirname(filePath), {
+            recursive: true
+        });
 
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch (error) {
-    console.error("[AntiAll] Read error:", error.message);
-    return {};
-  }
+        if (!fs.existsSync(filePath)) {
+            fs.writeFileSync(filePath, '{}');
+        }
+
+        const parsed = JSON.parse(
+            fs.readFileSync(filePath, 'utf8')
+        );
+
+        return parsed &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed)
+            ? parsed
+            : {};
+    } catch (error) {
+        console.error(
+            '[AntiAll] Read error:',
+            error.message
+        );
+
+        return {};
+    }
 }
 
 function saveJson(filePath, data) {
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-    return true;
-  } catch (error) {
-    console.error("[AntiAll] Save error:", error.message);
-    return false;
-  }
+    try {
+        fs.mkdirSync(path.dirname(filePath), {
+            recursive: true
+        });
+
+        const temporary = `${filePath}.tmp`;
+
+        fs.writeFileSync(
+            temporary,
+            JSON.stringify(data, null, 2)
+        );
+
+        fs.renameSync(temporary, filePath);
+
+        return true;
+    } catch (error) {
+        console.error(
+            '[AntiAll] Save error:',
+            error.message
+        );
+
+        return false;
+    }
 }
 
-const DB_FEATURES = [
-  { key: "antilink", label: "🔗 Anti-Link" },
-  { key: "antiSpam", label: "🛡️ Anti-Spam" },
-  { key: "antiimage", label: "🖼️ Anti-Image" },
-  { key: "antiaudio", label: "🔇 Anti-Audio" },
-  { key: "antisticker", label: "🎭 Anti-Sticker" },
-  { key: "antitag", label: "📛 Anti-Tag" },
-  { key: "antigroupmention", label: "📌 Anti-Group Mention" },
-  { key: "antigroupstatus", label: "🛡️ Anti-Group Status" },
-  { key: "antidemote", label: "⬇️ Anti-Demote" },
-  { key: "antipromote", label: "⬆️ Anti-Promote" },
-  { key: "antiviewonce", label: "👁️ Anti-View-Once" }
-];
+function enabledIcon(value) {
+    return value ? '✅' : '❌';
+}
+
+function getSnapshot(group) {
+    const settings =
+        database.getGroupSettings(group) || {};
+
+    const forward =
+        database.getAntiforwardSettings(group) || {};
+
+    const tagAdmins =
+        loadJson(ANTITAGADMINS_PATH)[group] || {};
+
+    const deleteConfig =
+        loadJson(ANTIDELETE_PATH);
+
+    const editConfig =
+        loadJson(ANTIEDIT_PATH);
+
+    return {
+        settings,
+        forward,
+        tagAdmins,
+
+        antiDelete: Boolean(
+            deleteConfig._global?.mode &&
+            deleteConfig._global.mode !== 'off'
+        ),
+
+        antiEdit: Boolean(
+            editConfig.mode &&
+            editConfig.mode !== 'off'
+        )
+    };
+}
 
 module.exports = {
-  name: "antiall",
-  aliases: ["allanti", "antialll"],
-  category: "admin",
-  description: "Enable or disable all anti-* group protection features",
-  usage: ".antiall on/off",
-  groupOnly: true,
-  adminOnly: true,
-  botAdminNeeded: true,
+    name: 'antiall',
+    aliases: ['allanti', 'antialll'],
+    category: 'admin',
+    description: 'Enable or disable the available group protection features',
+    usage: '.antiall on | off | status',
+    groupOnly: true,
+    adminOnly: true,
+    botAdminNeeded: false,
 
-  async execute(sock, msg, args, extra) {
-    const from = extra.from;
-    const reply = extra.reply;
-    const sub = (args[0] || "").toLowerCase();
+    async execute(sock, msg, args, extra) {
+        const group = extra.from;
+        const reply = extra.reply;
 
-    if (!sub) {
-      const settings = database.getGroupSettings(from);
-      const botCfg = loadJson(ANTIBOT_PATH);
-      const delCfg = loadJson(ANTIDEL_PATH);
-      const editCfg = loadJson(ANTIEDIT_PATH);
+        const sub = String(
+            args[0] || 'status'
+        ).toLowerCase();
 
-      const icon = value => value ? "✅" : "❌";
+        if (!group || !group.endsWith('@g.us')) {
+            return reply(
+                '❌ This command can only be used in a group.'
+            );
+        }
 
-      const lines = DB_FEATURES.map(feature =>
-        `  ${icon(settings[feature.key])} ${feature.label}`
-      );
+        if (!['on', 'off', 'status'].includes(sub)) {
+            return reply(
+                'Usage: .antiall on | off | status'
+            );
+        }
 
-      lines.push(`  ${icon(botCfg[from]?.enabled)} 🤖 Anti-Bot`);
-      lines.push(
-        `  ${icon(delCfg["_global"]?.mode && delCfg["_global"].mode !== "off")} 🗑️ Anti-Delete`
-      );
-      lines.push(
-        `  ${icon(editCfg[from]?.mode && editCfg[from].mode !== "off")} ✏️ Anti-Edit`
-      );
+        if (sub === 'status') {
+            const state = getSnapshot(group);
 
-      return reply(
-        `🛡️ *AntiAll — Group Protection Status*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        lines.join("\n") +
-        `\n━━━━━━━━━━━━━━━━━━━━\n` +
-        `*Commands:*\n` +
-        `  .antiall on — enable all\n` +
-        `  .antiall off — disable all`
-      );
+            const lines = DB_FEATURES.map(feature =>
+                `  ${enabledIcon(state.settings[feature.key] === true)} ${feature.label}`
+            );
+
+            lines.push(
+                `  ${enabledIcon(state.forward.antiforward === true)} ↪️ Anti-Forward`,
+                `  ${enabledIcon(state.tagAdmins.enabled === true)} 🛡️ Anti-Tag-Admins`,
+                `  ${enabledIcon(state.antiDelete)} 🗑️ Anti-Delete (global)`,
+                `  ${enabledIcon(state.antiEdit)} ✏️ Anti-Edit (global)`
+            );
+
+            return reply(
+                `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                `┃ 🛡️ 𝐆𝐑𝐎𝐔𝐏 𝐏𝐑𝐎𝐓𝐄𝐂𝐓𝐈𝐎𝐍 𝐒𝐓𝐀𝐓𝐔𝐒\n` +
+                `┃\n${lines.join('\n')}\n` +
+                `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+                `Commands: .antiall on | off | status\n\n` +
+                `> Powered by ⚜️PRIME⚜️`
+            );
+        }
+
+        const turnOn = sub === 'on';
+        const update = {};
+
+        for (const feature of DB_FEATURES) {
+            update[feature.key] = turnOn;
+        }
+
+        database.updateGroupSettings(
+            group,
+            update
+        );
+
+        // Anti-forward uses its dedicated database helpers.
+        const forward =
+            database.getAntiforwardSettings(group) || {};
+
+        database.updateAntiforwardSettings(
+            group,
+            turnOn,
+            forward.antiforwardAction || 'delete',
+            forward.antiforwardMaxWarnings || 3
+        );
+
+        // Anti-tag-admins stores settings in its own per-group JSON file.
+        const tagAdmins =
+            loadJson(ANTITAGADMINS_PATH);
+
+        tagAdmins[group] = {
+            ...(tagAdmins[group] || {}),
+            enabled: turnOn,
+            action: tagAdmins[group]?.action || 'warn'
+        };
+
+        // Anti-delete and anti-edit are global features in their modules.
+        const deleteConfig =
+            loadJson(ANTIDELETE_PATH);
+
+        if (turnOn) {
+            deleteConfig._global = {
+                mode: 'chat'
+            };
+        } else {
+            delete deleteConfig._global;
+        }
+
+        const editConfig =
+            loadJson(ANTIEDIT_PATH);
+
+        editConfig.mode = turnOn
+            ? 'chat'
+            : 'off';
+
+        const saved = [
+            saveJson(ANTITAGADMINS_PATH, tagAdmins),
+            saveJson(ANTIDELETE_PATH, deleteConfig),
+            saveJson(ANTIEDIT_PATH, editConfig)
+        ];
+
+        if (saved.some(result => !result)) {
+            return reply(
+                '⚠️ Some protection settings were updated, but one or more JSON files could not be saved. Check the Render logs.'
+            );
+        }
+
+        const label = turnOn
+            ? 'ENABLED'
+            : 'DISABLED';
+
+        const icon = turnOn
+            ? '✅'
+            : '❌';
+
+        return reply(
+            `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+            `┃ ${icon} 𝐀𝐋𝐋 𝐏𝐑𝐎𝐓𝐄𝐂𝐓𝐈𝐎𝐍𝐒 ${label}\n` +
+            `┃\n` +
+            DB_FEATURES.map(feature =>
+                `┃ ${icon} ${feature.label}`
+            ).join('\n') +
+            `\n┃ ${icon} ↪️ Anti-Forward\n` +
+            `┃ ${icon} 🛡️ Anti-Tag-Admins\n` +
+            `┃ ${icon} 🗑️ Anti-Delete (global)\n` +
+            `┃ ${icon} ✏️ Anti-Edit (global)\n` +
+            `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+            `> Powered by ⚜️PRIME⚜️`
+        );
     }
-
-    if (sub === "on") {
-      const update = {};
-
-      DB_FEATURES.forEach(feature => {
-        update[feature.key] = true;
-      });
-
-      database.updateGroupSettings(from, update);
-
-      const botCfg = loadJson(ANTIBOT_PATH);
-      botCfg[from] = {
-        ...(botCfg[from] || {}),
-        enabled: true
-      };
-      saveJson(ANTIBOT_PATH, botCfg);
-
-      const delCfg = loadJson(ANTIDEL_PATH);
-      delCfg["_global"] = { mode: "chat" };
-      saveJson(ANTIDEL_PATH, delCfg);
-
-      const editCfg = loadJson(ANTIEDIT_PATH);
-      editCfg[from] = {
-        ...(editCfg[from] || {}),
-        mode: "chat"
-      };
-      saveJson(ANTIEDIT_PATH, editCfg);
-
-      return reply(
-        `✅ *AntiAll — All Protections ENABLED*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        DB_FEATURES.map(feature => `  ✅ ${feature.label}`).join("\n") +
-        `\n  ✅ 🤖 Anti-Bot\n` +
-        `  ✅ 🗑️ Anti-Delete (chat mode)\n` +
-        `  ✅ ✏️ Anti-Edit (chat mode)\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `_All group protections are now active with default settings._`
-      );
-    }
-
-    if (sub === "off") {
-      const update = {};
-
-      DB_FEATURES.forEach(feature => {
-        update[feature.key] = false;
-      });
-
-      database.updateGroupSettings(from, update);
-
-      const botCfg = loadJson(ANTIBOT_PATH);
-      botCfg[from] = {
-        ...(botCfg[from] || {}),
-        enabled: false
-      };
-      saveJson(ANTIBOT_PATH, botCfg);
-
-      const delCfg = loadJson(ANTIDEL_PATH);
-      delete delCfg["_global"];
-      saveJson(ANTIDEL_PATH, delCfg);
-
-      const editCfg = loadJson(ANTIEDIT_PATH);
-      editCfg[from] = {
-        ...(editCfg[from] || {}),
-        mode: "off"
-      };
-      saveJson(ANTIEDIT_PATH, editCfg);
-
-      return reply(
-        `❌ *AntiAll — All Protections DISABLED*\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        DB_FEATURES.map(feature => `  ❌ ${feature.label}`).join("\n") +
-        `\n  ❌ 🤖 Anti-Bot\n` +
-        `  ❌ 🗑️ Anti-Delete\n` +
-        `  ❌ ✏️ Anti-Edit\n` +
-        `━━━━━━━━━━━━━━━━━━━━\n` +
-        `_All group protections have been turned off._`
-      );
-    }
-
-    return reply("⚠️ Usage: .antiall on | off\nNo argument shows current status.");
-  }
 };
