@@ -1,3 +1,4 @@
+
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const groupSettings = require("../utils/groupSettingsStore");
@@ -16,18 +17,14 @@ const say = (sock, from, msg, text, extra = {}) =>
 
 const who = (msg, extra) => extra.sender || msg.key.participant || msg.key.remoteJid;
 
-// Raw id typed/mentioned/quoted in the message, before any lid/pn resolution.
 function rawTarget(args, msg) {
     const ctx = msg.message?.extendedTextMessage?.contextInfo;
     const digits = args[0]?.replace(/\D/g, "");
+
     return ctx?.mentionedJid?.[0] || ctx?.participant ||
         (digits && digits.length >= 8 ? digits + "@s.whatsapp.net" : null);
 }
 
-// Resolves rawTarget against the group's real participant list so a typed
-// phone number still matches someone WhatsApp only shows as @lid (and vice
-// versa). groupMetadata is optional — DMs (block/unblock/getpp) fall back
-// to the raw id as before, since there is no participant list to check.
 async function extractTarget(args, msg, groupMetadata) {
     const raw = rawTarget(args, msg);
     if (!raw) return null;
@@ -132,45 +129,71 @@ function antilinkCommand() {
                 return say(sock, from, msg, "❌ Group only.");
 
             const sender = who(msg, extra);
+
             if (!isOwner(sender, extra) && !(await isAdmin(sock, from, sender)))
                 return say(sock, from, msg, "❌ Admin/Owner only.");
 
-            const sub = (args[0] || "").toLowerCase();
-            const action = groupSettings.get(from, "antilinkAction", "delete");
-            const actionLabel = action === "kick"
-                ? "Delete message + remove sender"
-                : "Delete message";
+            const sub = String(args[0] || "status").toLowerCase();
 
-            if (!sub || sub === "status") {
+            const currentAction = String(
+                groupSettings.get(from, "antilinkAction", "delete")
+            ).toLowerCase();
+
+            const actionLabel = {
+                delete: "Delete message",
+                kick: "Delete message + remove sender",
+                warn: "Delete message + issue warning"
+            }[currentAction] || "Delete message";
+
+            const maxWarnings = Number(require("../config").maxWarnings) || 3;
+
+            if (sub === "status") {
                 const state = groupSettings.get(from, "antilink", false);
+
                 return say(sock, from, msg,
-                    `🔗 *Antilink:* ${state ? "ON ✅" : "OFF ❌"}\n` +
-                    `⚙️ *Action:* ${actionLabel}\n\n` +
-                    `${config.PREFIX}antilink on | off | delete | kick`);
+                    `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                    `┃ 🔗 Antilink: *${state ? "ON ✅" : "OFF ❌"}*\n` +
+                    `┃ ⚙️ Action: *${actionLabel}*\n` +
+                    `┃ ⚠️ Warning limit: *${maxWarnings}*\n` +
+                    `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+                    `Usage: ${config.PREFIX}antilink on | off | delete | kick | warn`);
             }
 
             if (sub === "on") {
                 groupSettings.set(from, "antilink", true);
+
                 return say(sock, from, msg,
-                    `🔗 Antilink: *ON* ✅\n⚙️ Action: ${actionLabel}`);
+                    `🔗 Antilink: *ON* ✅\n⚙️ Action: *${actionLabel}*`);
             }
 
             if (sub === "off") {
                 groupSettings.set(from, "antilink", false);
+
                 return say(sock, from, msg,
                     "🔗 Antilink: *OFF* ❌\nLinks are now allowed in this group.");
             }
 
-            if (sub === "delete" || sub === "kick") {
+            if (["delete", "kick", "warn"].includes(sub)) {
                 groupSettings.set(from, "antilink", true);
                 groupSettings.set(from, "antilinkAction", sub);
+
+                const labels = {
+                    delete: "Delete message",
+                    kick: "Delete message + remove sender",
+                    warn: "Delete message + issue warning"
+                };
+
                 return say(sock, from, msg,
-                    `🔗 Antilink: *ON* ✅\n⚙️ Action: ${sub === "kick" ? "Delete message + remove sender" : "Delete message"}` +
-                    (sub === "kick" ? "\n_I must be a group admin to remove people._" : ""));
+                    `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                    `┃ 🔗 Antilink: *ON* ✅\n` +
+                    `┃ ⚙️ Action: *${labels[sub]}*\n` +
+                    (sub === "warn" ? `┃ ⚠️ Removal after: *${maxWarnings} warnings*\n` : "") +
+                    `╰━━━━━━━━━━━━━━━━⬣` +
+                    (sub === "kick" ? "\n\n_I must be a group admin to remove members._" : ""));
             }
 
             return say(sock, from, msg,
-                `❌ Use: ${config.PREFIX}antilink on | off | delete | kick`);
+                `❌ Use: ${config.PREFIX}antilink on | off | delete | kick | warn`);
         }
     };
 }
@@ -222,7 +245,6 @@ module.exports = [
     {
         name: "setprefix",
         async execute(sock, from, args, msg, extra = {}) {
-            // Owner of this paired session may change the shared prefix.
             if (!isOwner(who(msg, extra), extra))
                 return say(sock, from, msg, "❌ Owner only.");
 
