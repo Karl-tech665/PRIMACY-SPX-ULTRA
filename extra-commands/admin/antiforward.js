@@ -1,186 +1,372 @@
-/**
- * AntiForward Command
- * Detects and handles forwarded messages in groups.
- * Prevents non-admins from forwarding messages.
- *
- * Usage:
- *   .antiforward                    — show status
- *   .antiforward on                 — enable antiforward (default action: delete)
- *   .antiforward off                — disable antiforward
- *   .antiforward action <action>    — set action (delete|warn|kick)
- *   .antiforward warns <number>     — set max warnings before kick (default: 3)
- */
 
-const database = require(require('path').join(global.__CORE__, 'database'));
+'use strict';
 
-/**
- * Check if a message is forwarded.
- * Baileys marks forwarded messages in two ways:
- *   1. contextInfo.forwardingScore > 0
- *   2. contextInfo.isForwarded === true
- * Both are checked so no forwarded message slips through.
- */
+const path = require('path');
+
+const database = require(path.join(
+    global.__CORE__,
+    'database'
+));
+
+const config = require(path.join(
+    global.__ROOT__,
+    'config'
+));
+
+const {
+    isAdmin,
+    isBotAdmin,
+    isOwner
+} = require(path.join(
+    global.__CORE__,
+    'utils',
+    'auth'
+));
+
+const {
+    buildWarningText
+} = require(path.join(
+    global.__CORE__,
+    'utils',
+    'warningManager'
+));
+
+function unwrap(message) {
+    let current = message || {};
+
+    const wrappers = [
+        'ephemeralMessage',
+        'viewOnceMessage',
+        'viewOnceMessageV2',
+        'viewOnceMessageV2Extension',
+        'documentWithCaptionMessage'
+    ];
+
+    for (let depth = 0; depth < 12; depth++) {
+        const wrapper = wrappers.find(
+            key => current?.[key]?.message
+        );
+
+        if (!wrapper) break;
+
+        current = current[wrapper].message;
+    }
+
+    return current;
+}
+
 function isForwarded(msg) {
-  if (!msg.message) return false;
-  const msgObj = msg.message;
-  for (const key of Object.keys(msgObj)) {
-    const ctx = msgObj[key]?.contextInfo;
-    if (!ctx) continue;
-    if (ctx.isForwarded === true) return true;
-    if (typeof ctx.forwardingScore === 'number' && ctx.forwardingScore > 0) return true;
-  }
-  return false;
+    const content = unwrap(msg?.message);
+
+    const candidates = [
+        content.extendedTextMessage,
+        content.imageMessage,
+        content.videoMessage,
+        content.documentMessage,
+        content.audioMessage,
+        content.stickerMessage,
+        content.contactMessage
+    ].filter(Boolean);
+
+    return candidates.some(item => {
+        const context = item.contextInfo || {};
+
+        return (
+            context.isForwarded === true ||
+            (Number(context.forwardingScore) || 0) > 0
+        );
+    });
 }
 
-/**
- * Handle antiforward enforcement
- */
-async function handleAntiforward(sock, msg, groupMetadata) {
-  try {
-    if (!msg?.key || !msg.message) return false;
-    const from = msg.key.remoteJid;
-    if (!from.endsWith('@g.us')) return false;
-    const settings = database.getAntiforwardSettings(from);
-    if (!settings.antiforward) return false;
-    if (!isForwarded(msg)) return false;
-    const sender = msg.key.participant || msg.key.remoteJid;
-    if (!sender) return false;
-    const participants = groupMetadata?.participants || [];
-    const senderParticipant = participants.find(p => p.id === sender || p.id?.split(':')[0] === sender.split(':')[0]);
-    const senderIsAdmin = !!senderParticipant?.admin;
-    const botIsAdmin = !!participants.find(p => (p.id === sock.user?.id || p.id?.split(':')[0] === sock.user?.id?.split(':')[0]) && p.admin);
-    const isBot = sender === sock.user?.id || sender.split(':')[0] === sock.user?.id?.split(':')[0];
+function numberOf(jid) {
+    return String(jid || '')
+        .split('@')[0]
+        .split(':')[0];
+}
 
-    // Admins, owners and the bot itself are exempt
-    if (senderIsAdmin || isBot) return false;
-
-    // Bot needs admin to take any meaningful action
-    if (!botIsAdmin) return false;
-    const action = settings.antiforwardAction || 'delete';
-    const maxWarnings = settings.antiforwardMaxWarnings || 3;
-    const senderNum = sender.split('@')[0];
-
-    // Always delete the forwarded message first
+async function handleAntiforward(sock, msg) {
     try {
-      await sock.sendMessage(from, {
-        delete: msg.key
-      });
-    } catch (_) {}
+        const group = msg?.key?.remoteJid;
+        const sender = msg?.key?.participant;
 
-    // ─── WARN ───
-    if (action === 'warn') {
-      const warnings = database.addAntiforwardWarning(from, sender);
-      if (warnings >= maxWarnings) {
-        try {
-          await sock.groupParticipantsUpdate(from, [sender], 'remove');
-          await sock.sendMessage(from, {
-            text: `🚫 *AntiForward* — @${senderNum} was *removed*.\nReached max warnings (${maxWarnings}/${maxWarnings}) for forwarding messages.`,
-            mentions: [sender]
-          });
-          database.clearAllAntiforwardWarnings(from, sender);
-        } catch (e) {
-          console.error('[antiforward]', e.message);
+        if (
+            !group?.endsWith('@g.us') ||
+            !sender ||
+            !msg.message ||
+            msg.key.fromMe
+        ) {
+            return false;
         }
+
+        const settings =
+            database.getAntiforwardSettings(group);
+
+        if (!settings?.antiforward || !isForwarded(msg)) {
+            return false;
+        }
+
+        if (
+            await isAdmin(sock, group, sender, msg) ||
+            isOwner(sender, {})
+        ) {
+            return false;
+        }
+
+        if (!await isBotAdmin(sock, group)) {
+            await sock.sendMessage(group, {
+                text:
+                    '⚠️ AntiForward is enabled, but I need group-admin rights ' +
+                    'to delete forwarded messages or remove members.'
+            });
+
+            return true;
+        }
+
+        const action = [
+            'delete',
+            'warn',
+            'kick'
+        ].includes(settings.antiforwardAction)
+            ? settings.antiforwardAction
+            : 'delete';
+
+        const maxWarnings = Math.max(
+            1,
+            Number(settings.antiforwardMaxWarnings) || 3
+        );
+
+        const senderTag = `@${numberOf(sender)}`;
+
+        try {
+            await sock.sendMessage(group, {
+                delete: msg.key
+            });
+        } catch (error) {
+            console.error(
+                '[ANTIFORWARD] Message deletion failed:',
+                error.message
+            );
+        }
+
+        if (action === 'kick') {
+            try {
+                await sock.groupParticipantsUpdate(
+                    group,
+                    [sender],
+                    'remove'
+                );
+
+                await sock.sendMessage(group, {
+                    text:
+                        `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                        `┃ 🚫 FORWARDING NOT ALLOWED\n` +
+                        `┃ ${senderTag} was removed for forwarding a message.\n` +
+                        `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+                        '> Powered by ⚜️PRIME⚜️',
+                    mentions: [sender]
+                });
+            } catch (error) {
+                await sock.sendMessage(group, {
+                    text:
+                        `⚠️ AntiForward could not remove ${senderTag}: ${error.message}`,
+                    mentions: [sender]
+                });
+            }
+
+            return true;
+        }
+
+        if (action === 'warn') {
+            const count = Number(
+                database.addAntiforwardWarning(group, sender)
+            ) || 1;
+
+            if (count >= maxWarnings) {
+                try {
+                    await sock.groupParticipantsUpdate(
+                        group,
+                        [sender],
+                        'remove'
+                    );
+
+                    database.clearAllAntiforwardWarnings(
+                        group,
+                        sender
+                    );
+
+                    await sock.sendMessage(group, {
+                        text:
+                            `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
+                            `┃ 🚫 FORWARDING WARNING LIMIT REACHED\n` +
+                            `┃ ${senderTag} was removed.\n` +
+                            `┃ Warnings: ${count}/${maxWarnings}\n` +
+                            `╰━━━━━━━━━━━━━━━━⬣\n\n` +
+                            '> Powered by ⚜️PRIME⚜️',
+                        mentions: [sender]
+                    });
+                } catch (error) {
+                    console.error(
+                        '[ANTIFORWARD] Removal failed:',
+                        error.message
+                    );
+
+                    await sock.sendMessage(group, {
+                        text:
+                            buildWarningText(
+                                sender,
+                                'FORWARDED MESSAGE',
+                                count,
+                                maxWarnings
+                            ) +
+                            `\n\n⚠️ Removal failed: ${error.message}`,
+                        mentions: [sender]
+                    });
+                }
+
+                return true;
+            }
+
+            await sock.sendMessage(group, {
+                text: buildWarningText(
+                    sender,
+                    'FORWARDED MESSAGE',
+                    count,
+                    maxWarnings
+                ),
+                mentions: [sender]
+            });
+
+            return true;
+        }
+
+        await sock.sendMessage(group, {
+            text:
+                `↩️ AntiForward: ${senderTag}'s forwarded message was deleted.`,
+            mentions: [sender]
+        });
+
         return true;
-      }
-      try {
-        await sock.sendMessage(from, {
-          text: `↩️ *AntiForward* ⚠️ Warning to @${senderNum}\nForwarded message deleted. Warnings: *${warnings}/${maxWarnings}*`,
-          mentions: [sender]
-        });
-      } catch (e) {
-        console.error('[antiforward]', e.message);
-      }
-      return true;
-    }
+    } catch (error) {
+        console.error(
+            '[ANTIFORWARD] Handler failed:',
+            error
+        );
 
-    // ─── KICK ───
-    if (action === 'kick') {
-      try {
-        await sock.groupParticipantsUpdate(from, [sender], 'remove');
-        await sock.sendMessage(from, {
-          text: `🚫 *AntiForward* — @${senderNum} was *removed* for forwarding messages.`,
-          mentions: [sender]
-        });
-      } catch (e) {
-        console.error('[antiforward]', e.message);
-      }
-      return true;
+        return false;
     }
-
-    // ─── DELETE (default) ───
-    // Message already deleted above — just notify
-    try {
-      await sock.sendMessage(from, {
-        text: `↩️ *AntiForward* — @${senderNum}'s forwarded message was deleted.`,
-        mentions: [sender]
-      });
-    } catch (e) {
-      console.error('[antiforward]', e.message);
-    }
-    return true;
-  } catch (e) {
-    console.error('[antiforward]', e.message);
-    return false;
-  }
 }
+
 module.exports = {
-  name: 'antiforward',
-  aliases: ['noforward', 'antiforw', 'forwardprotect'],
-  category: 'admin',
-  description: 'Prevent non-admins from forwarding messages in the group',
-  usage: '.antiforward on/off/action/warns',
-  groupOnly: true,
-  adminOnly: true,
-  handleAntiforward,
-  async execute(sock, msg, args, extra) {
-    try {
-      const {
-        from,
-        reply,
-        react
-      } = extra;
-      const sub = (args[0] || '').toLowerCase();
-      const settings = database.getAntiforwardSettings(from);
+    name: 'antiforward',
+    aliases: [
+        'noforward',
+        'antiforw',
+        'forwardprotect'
+    ],
+    category: 'admin',
+    description: 'Prevent non-admins from forwarding messages in the group',
+    usage: '.antiforward on/off/action/warns',
+    groupOnly: true,
+    adminOnly: true,
+    botAdminNeeded: false,
 
-      // ─── Status (no args) ───
-      if (!sub) {
-        return reply(`AntiForward: ${settings.antiforward ? 'ON' : 'OFF'} (${settings.antiforwardAction}, ${settings.antiforwardMaxWarnings} warns)\n` + `.antiforward on/off/action <delete|warn|kick>/warns <n>`);
-      }
+    handleAntiforward,
 
-      // ─── ON ───
-      if (sub === 'on') {
-        if (settings.antiforward) return react('❌');
-        database.updateAntiforwardSettings(from, true, 'delete', settings.antiforwardMaxWarnings);
-        return react('✅');
-      }
+    async execute(sock, msg, args, extra) {
+        try {
+            const { from, reply, react } = extra;
+            const sub = String(args[0] || '').toLowerCase();
+            const settings =
+                database.getAntiforwardSettings(from);
 
-      // ─── OFF ───
-      if (sub === 'off') {
-        if (!settings.antiforward) return react('❌');
-        database.updateAntiforwardSettings(from, false, settings.antiforwardAction, settings.antiforwardMaxWarnings);
-        return react('✅');
-      }
+            if (!sub) {
+                return reply(
+                    `🛡️ *AntiForward*\n` +
+                    `Status: *${settings.antiforward ? 'ON' : 'OFF'}*\n` +
+                    `Action: *${settings.antiforwardAction || 'delete'}*\n` +
+                    `Warning limit: *${settings.antiforwardMaxWarnings || 3}*\n\n` +
+                    `.antiforward on\n` +
+                    `.antiforward off\n` +
+                    `.antiforward action delete|warn|kick\n` +
+                    `.antiforward warns <number>`
+                );
+            }
 
-      // ─── action ───
-      if (sub === 'action') {
-        const newAction = (args[1] || '').toLowerCase();
-        if (!['delete', 'warn', 'kick'].includes(newAction)) return react('❌');
-        database.updateAntiforwardSettings(from, settings.antiforward, newAction, settings.antiforwardMaxWarnings);
-        return react('✅');
-      }
+            if (sub === 'on' || sub === 'off') {
+                database.updateAntiforwardSettings(
+                    from,
+                    sub === 'on',
+                    settings.antiforwardAction || 'delete',
+                    settings.antiforwardMaxWarnings || 3
+                );
 
-      // ─── warns ───
-      if (sub === 'warns' || sub === 'warnings') {
-        const num = parseInt(args[1], 10);
-        if (isNaN(num) || num < 1) return react('❌');
-        database.updateAntiforwardSettings(from, settings.antiforward, settings.antiforwardAction, num);
-        return react('✅');
-      }
-      return react('❌');
-    } catch (e) {
-      console.error('[antiforward]', e.message);
-      return extra.react('❌');
+                await react(sub === 'on' ? '✅' : '❌');
+
+                return reply(
+                    `AntiForward ${sub === 'on' ? 'enabled' : 'disabled'}.`
+                );
+            }
+
+            if (sub === 'action') {
+                const action = String(
+                    args[1] || ''
+                ).toLowerCase();
+
+                if (!['delete', 'warn', 'kick'].includes(action)) {
+                    return reply(
+                        'Valid actions: delete | warn | kick'
+                    );
+                }
+
+                database.updateAntiforwardSettings(
+                    from,
+                    true,
+                    action,
+                    settings.antiforwardMaxWarnings || 3
+                );
+
+                return reply(
+                    `✅ AntiForward action set to *${action}* and enabled.`
+                );
+            }
+
+            if (sub === 'warns' || sub === 'warnings') {
+                const limit = Number(args[1]);
+
+                if (
+                    !Number.isInteger(limit) ||
+                    limit < 1 ||
+                    limit > 20
+                ) {
+                    return reply(
+                        'Usage: .antiforward warns <number 1-20>'
+                    );
+                }
+
+                database.updateAntiforwardSettings(
+                    from,
+                    settings.antiforward,
+                    settings.antiforwardAction || 'delete',
+                    limit
+                );
+
+                return reply(
+                    `✅ AntiForward warning limit set to ${limit}.`
+                );
+            }
+
+            return reply(
+                'Usage: .antiforward on/off/action delete|warn|kick/warns <number>'
+            );
+        } catch (error) {
+            console.error(
+                '[ANTIFORWARD COMMAND]',
+                error
+            );
+
+            return extra.reply(
+                `❌ AntiForward command failed: ${error.message}`
+            );
+        }
     }
-  }
 };
