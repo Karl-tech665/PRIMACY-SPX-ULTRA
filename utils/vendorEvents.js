@@ -1,9 +1,11 @@
+
 "use strict";
 
 const { commands } = require("./commandLoader");
 const settingsStore = require("./settingsStore");
 const messageStore = require("./messageStore");
 const { applyStyle } = require("./style");
+const { enforceProtection } = require("./protection");
 
 const attachedSockets = new WeakSet();
 
@@ -174,6 +176,25 @@ async function handleGroupMessage(
                 return true;
             }
         }
+    }
+
+    // Run the protection engine after the existing anti-spam and
+    // view-once handlers. This prevents duplicate spam counting and
+    // preserves the existing view-once reveal feature.
+    const protectionText = getMessageText(msg);
+    const protectionMessage = unwrapMessage(msg.message);
+
+    const protectionHandled = await enforceProtection(
+        sock,
+        from,
+        sender,
+        msg,
+        protectionText,
+        protectionMessage
+    );
+
+    if (protectionHandled) {
+        return true;
     }
 
     const text = getMessageText(msg);
@@ -375,6 +396,7 @@ function attachMessageEvents(sock, adaptedCommands) {
                             msg,
                             adaptedCommands
                         );
+
                     } catch (error) {
                         console.error(
                             "[PRIMACY EVENTS] Message processing error:",
@@ -382,6 +404,7 @@ function attachMessageEvents(sock, adaptedCommands) {
                         );
                     }
                 }
+
             } catch (error) {
                 console.error(
                     "[PRIMACY EVENTS] Message event error:",
@@ -470,7 +493,6 @@ function attachVendorEvents(sock) {
         return false;
     }
 
-    // Stylish replies with the "Powered by PRIME" footer.
     applyStyle(sock);
 
     const adaptedCommands = getAdaptedCommands();
