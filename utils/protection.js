@@ -1,31 +1,34 @@
 
-'use strict';
+"use strict";
 
-const { isAdmin, isBotAdmin } = require('./auth');
-const database = require('../database');
-const { issueWarning } = require('./warningManager');
+const path = require("path");
+
+const database = require("../database");
+const identity = require("./identity");
+const { isBotAdmin } = require("./auth");
+const { issueWarning } = require("./warningManager");
 
 const BAD_WORDS = [
-    'fuck',
-    'bitch',
-    'cunt',
-    'asshole',
-    'whore'
+    "fuck",
+    "bitch",
+    "cunt",
+    "asshole",
+    "whore"
+];
+
+const MESSAGE_WRAPPERS = [
+    "ephemeralMessage",
+    "viewOnceMessage",
+    "viewOnceMessageV2",
+    "viewOnceMessageV2Extension",
+    "documentWithCaptionMessage",
+    "editedMessage",
+    "associatedChildMessage"
 ];
 
 const PROCESSED_MESSAGES = new Map();
-const DEDUPE_TTL_MS = 2 * 60 * 1000;
+const DEDUPE_TTL_MS = 120000;
 const MAX_PROCESSED_MESSAGES = 4000;
-
-const MESSAGE_WRAPPERS = [
-    'ephemeralMessage',
-    'viewOnceMessage',
-    'viewOnceMessageV2',
-    'viewOnceMessageV2Extension',
-    'documentWithCaptionMessage',
-    'editedMessage',
-    'associatedChildMessage'
-];
 
 function unwrapContent(raw) {
     let current = raw || {};
@@ -71,8 +74,8 @@ function findMessageField(raw, field) {
     return null;
 }
 
-function mediaKind(message) {
-    const content = unwrapContent(message);
+function mediaKind(raw) {
+    const content = unwrapContent(raw);
 
     if (!content) return null;
 
@@ -80,28 +83,28 @@ function mediaKind(message) {
         content.stickerMessage ||
         content.lottieStickerMessage
     ) {
-        return 'sticker';
+        return "sticker";
     }
 
     if (content.imageMessage) {
-        return 'image';
+        return "image";
     }
 
     if (content.videoMessage) {
         return content.videoMessage.gifPlayback === true
-            ? 'gif'
-            : 'video';
+            ? "gif"
+            : "video";
     }
 
     if (content.audioMessage) {
-        return 'audio';
+        return "audio";
     }
 
     if (
         content.contactMessage ||
         content.contactsArrayMessage
     ) {
-        return 'contact';
+        return "contact";
     }
 
     return null;
@@ -111,9 +114,9 @@ function isViewOnce(raw) {
     const content = unwrapContent(raw);
 
     return Boolean(
-        findMessageField(raw, 'viewOnceMessage') ||
-        findMessageField(raw, 'viewOnceMessageV2') ||
-        findMessageField(raw, 'viewOnceMessageV2Extension') ||
+        findMessageField(raw, "viewOnceMessage") ||
+        findMessageField(raw, "viewOnceMessageV2") ||
+        findMessageField(raw, "viewOnceMessageV2Extension") ||
         content?.imageMessage?.viewOnce ||
         content?.videoMessage?.viewOnce ||
         content?.audioMessage?.viewOnce
@@ -122,12 +125,12 @@ function isViewOnce(raw) {
 
 function isGroupStatusMention(raw) {
     return Boolean(
-        findMessageField(raw, 'groupStatusMentionMessage')
+        findMessageField(raw, "groupStatusMentionMessage")
     );
 }
 
-function getContextInfo(message) {
-    const content = unwrapContent(message);
+function getContextInfo(raw) {
+    const content = unwrapContent(raw);
 
     return (
         content?.extendedTextMessage?.contextInfo ||
@@ -142,21 +145,39 @@ function getContextInfo(message) {
     );
 }
 
+function extractText(raw) {
+    const content = unwrapContent(raw);
+
+    if (!content) return "";
+
+    return String(
+        content.conversation ||
+        content.extendedTextMessage?.text ||
+        content.imageMessage?.caption ||
+        content.videoMessage?.caption ||
+        content.documentMessage?.caption ||
+        content.buttonsResponseMessage?.selectedDisplayText ||
+        content.listResponseMessage?.title ||
+        content.templateButtonReplyMessage?.selectedDisplayText ||
+        ""
+    ).trim();
+}
+
 function containsWord(text, word) {
-    const escaped = String(word || '')
+    const escaped = String(word || "")
         .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\s+/g, '\\s+');
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\s+/g, "\\s+");
 
     if (!escaped) return false;
 
     return new RegExp(
         `(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`,
-        'iu'
-    ).test(String(text || ''));
+        "iu"
+    ).test(String(text || ""));
 }
 
-function messageKey(msg) {
+function getMessageKey(msg) {
     const key = msg?.key || {};
 
     if (!key.id || !key.remoteJid) {
@@ -166,19 +187,19 @@ function messageKey(msg) {
     return [
         key.remoteJid,
         key.id,
-        key.participant || ''
-    ].join('|');
+        key.participant || ""
+    ].join("|");
 }
 
 function alreadyProcessed(msg) {
-    const key = messageKey(msg);
+    const key = getMessageKey(msg);
 
     if (!key) return false;
 
     const now = Date.now();
 
-    for (const [id, at] of PROCESSED_MESSAGES) {
-        if (now - at > DEDUPE_TTL_MS) {
+    for (const [id, timestamp] of PROCESSED_MESSAGES) {
+        if (now - timestamp > DEDUPE_TTL_MS) {
             PROCESSED_MESSAGES.delete(id);
         }
     }
@@ -190,9 +211,8 @@ function alreadyProcessed(msg) {
     PROCESSED_MESSAGES.set(key, now);
 
     while (PROCESSED_MESSAGES.size > MAX_PROCESSED_MESSAGES) {
-        PROCESSED_MESSAGES.delete(
-            PROCESSED_MESSAGES.keys().next().value
-        );
+        const oldest = PROCESSED_MESSAGES.keys().next().value;
+        PROCESSED_MESSAGES.delete(oldest);
     }
 
     return false;
@@ -200,21 +220,21 @@ function alreadyProcessed(msg) {
 
 function getAction(settings, key) {
     const fallback =
-        key === 'antibadwordAction' ? 'warn' : 'delete';
+        key === "antibadwordAction" ? "warn" : "delete";
 
-    const action = String(
+    const configured = String(
         settings?.[key] || fallback
     ).toLowerCase();
 
-    return ['delete', 'warn', 'kick'].includes(action)
-        ? action
+    return ["delete", "warn", "kick"].includes(configured)
+        ? configured
         : fallback;
 }
 
 function getUserTag(jid) {
-    return String(jid || '')
-        .split('@')[0]
-        .split(':')[0];
+    return String(jid || "")
+        .split("@")[0]
+        .split(":")[0];
 }
 
 async function deleteMessage(sock, group, msg) {
@@ -230,7 +250,7 @@ async function deleteMessage(sock, group, msg) {
         return true;
     } catch (error) {
         console.error(
-            '[PROTECTION] Message deletion failed:',
+            "[PROTECTION] Message deletion failed:",
             error.message
         );
 
@@ -242,23 +262,25 @@ async function removeMember(sock, group, sender, label) {
     try {
         if (!await isBotAdmin(sock, group)) {
             throw new Error(
-                'The bot must be a group admin to remove members.'
+                "The bot must be a group admin to remove members."
             );
         }
 
         await sock.groupParticipantsUpdate(
             group,
             [sender],
-            'remove'
+            "remove"
         );
 
         await sock.sendMessage(group, {
-            text:
-                `╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣\n` +
-                `┃ 🚫 ${label}\n` +
-                `┃ @${getUserTag(sender)} was removed.\n` +
-                `╰━━━━━━━━━━━━━━━━⬣\n\n` +
-                '> Powered by ⚜️PRIME⚜️',
+            text: [
+                "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
+                `┃ 🚫 ${label}`,
+                `┃ @${getUserTag(sender)} was removed.`,
+                "╰━━━━━━━━━━━━━━━━⬣",
+                "",
+                "> Powered by ⚜️PRIME⚜️"
+            ].join("\n"),
             mentions: [sender]
         });
 
@@ -270,9 +292,16 @@ async function removeMember(sock, group, sender, label) {
         );
 
         await sock.sendMessage(group, {
-            text:
-                `⚠️ ${label}: @${getUserTag(sender)} triggered protection, ` +
-                `but removal failed: ${error.message}`,
+            text: [
+                "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
+                `┃ ⚠️ ${label}`,
+                `┃ @${getUserTag(sender)} triggered this protection.`,
+                "┃ I could not remove the member.",
+                `┃ ${error.message}`,
+                "╰━━━━━━━━━━━━━━━━⬣",
+                "",
+                "> Powered by ⚜️PRIME⚜️"
+            ].join("\n"),
             mentions: [sender]
         }).catch(() => {});
 
@@ -288,28 +317,31 @@ async function applyAction(
     action,
     label
 ) {
-    const normalized = ['delete', 'warn', 'kick'].includes(
-        String(action || '').toLowerCase()
+    const selected = ["delete", "warn", "kick"].includes(
+        String(action || "").toLowerCase()
     )
         ? String(action).toLowerCase()
-        : 'delete';
+        : "delete";
 
-    // Delete the offending message before applying the selected action.
-    const deleted = await deleteMessage(sock, group, msg);
+    const deleted = await deleteMessage(
+        sock,
+        group,
+        msg
+    );
 
-    if (normalized === 'delete') {
+    if (selected === "delete") {
         if (!deleted) {
             await sock.sendMessage(group, {
                 text:
-                    `⚠️ ${label} was detected, but I could not delete the message. ` +
-                    'Check that the bot is a group admin.'
+                    `⚠️ ${label} detected, but I could not delete the message. ` +
+                    "Check that the bot is a group admin."
             }).catch(() => {});
         }
 
         return true;
     }
 
-    if (normalized === 'kick') {
+    if (selected === "kick") {
         await removeMember(
             sock,
             group,
@@ -320,28 +352,133 @@ async function applyAction(
         return true;
     }
 
-    if (normalized === 'warn') {
-        try {
-            await issueWarning(
-                sock,
-                group,
-                sender,
-                label
-            );
-        } catch (error) {
-            console.error(
-                '[PROTECTION] Warning failed:',
-                error.message
-            );
+    if (selected === "warn") {
+        const result = await issueWarning(
+            sock,
+            group,
+            sender,
+            label
+        );
 
-            await sock.sendMessage(group, {
-                text:
-                    `⚠️ ${label}: warning could not be recorded. ` +
-                    error.message
-            }).catch(() => {});
+        if (!result?.success) {
+            console.error(
+                "[PROTECTION] Warning could not be completed:",
+                result?.error || "Unknown warning error"
+            );
         }
 
         return true;
+    }
+
+    return false;
+}
+
+/*
+ * Load the existing command handlers.
+ * These modules already exist in extra-commands/admin.
+ */
+function loadSpecialHandler(fileName) {
+    try {
+        return require(
+            path.join(
+                __dirname,
+                "..",
+                "extra-commands",
+                "admin",
+                fileName
+            )
+        );
+    } catch (error) {
+        console.error(
+            `[PROTECTION] Could not load ${fileName}:`,
+            error.message
+        );
+
+        return null;
+    }
+}
+
+const antiSpamCommand = loadSpecialHandler("antispam.js");
+const antiTagAdminsCommand = loadSpecialHandler("antitagadmins.js");
+const antiViewOnceCommand = loadSpecialHandler("antiviewonce.js");
+
+async function runSpecialHandlers(
+    sock,
+    msg,
+    group,
+    sender,
+    metadata
+) {
+    /*
+     * Anti-view-once:
+     * Preserves the existing reveal behavior.
+     */
+    if (
+        typeof antiViewOnceCommand?.handleAntiviewonce === "function"
+    ) {
+        try {
+            const handled =
+                await antiViewOnceCommand.handleAntiviewonce(
+                    sock,
+                    msg
+                );
+
+            if (handled) return true;
+        } catch (error) {
+            console.error(
+                "[PROTECTION] Anti-view-once handler failed:",
+                error
+            );
+        }
+    }
+
+    /*
+     * Anti-tag-admins:
+     * Uses the existing identity-aware handler and its JSON settings.
+     */
+    if (
+        typeof antiTagAdminsCommand?.handleMessage === "function"
+    ) {
+        try {
+            const handled =
+                await antiTagAdminsCommand.handleMessage(
+                    sock,
+                    msg,
+                    metadata,
+                    sender,
+                    group
+                );
+
+            if (handled) return true;
+        } catch (error) {
+            console.error(
+                "[PROTECTION] Anti-tag-admins handler failed:",
+                error
+            );
+        }
+    }
+
+    /*
+     * Anti-spam:
+     * Preserves its own limit, time-window and action settings.
+     */
+    if (
+        typeof antiSpamCommand?.handleAntispam === "function"
+    ) {
+        try {
+            const handled =
+                await antiSpamCommand.handleAntispam(
+                    sock,
+                    msg
+                );
+
+            if (handled) return true;
+        } catch (error) {
+            console.error(
+                "[PROTECTION] Anti-spam handler failed:",
+                error
+            );
+        }
     }
 
     return false;
@@ -357,12 +494,40 @@ async function enforceProtection(
 ) {
     try {
         if (
+            !sock ||
             !from ||
-            !from.endsWith('@g.us') ||
-            !msg?.key ||
+            !from.endsWith("@g.us") ||
             !sender ||
+            !msg?.key ||
             msg.key.fromMe
         ) {
+            return false;
+        }
+
+        /*
+         * Fetch group roles using the project's identity helper.
+         * If WhatsApp metadata cannot be checked, fail safely.
+         */
+        const roles = await identity.groupRoles(
+            sock,
+            from,
+            sender,
+            msg
+        );
+
+        if (
+            !roles ||
+            roles.error ||
+            !roles.groupMetadata
+        ) {
+            console.warn(
+                "[PROTECTION] Group metadata unavailable; skipping enforcement."
+            );
+
+            return false;
+        }
+
+        if (roles.isAdmin) {
             return false;
         }
 
@@ -370,29 +535,19 @@ async function enforceProtection(
             return false;
         }
 
-        // Do not apply ordinary protection rules to group administrators.
-        let senderIsAdmin = false;
+        /*
+         * Run the existing dedicated protection handlers.
+         */
+        const specialHandled = await runSpecialHandlers(
+            sock,
+            msg,
+            from,
+            sender,
+            roles.groupMetadata
+        );
 
-        try {
-            senderIsAdmin = await isAdmin(
-                sock,
-                from,
-                sender,
-                msg
-            );
-        } catch (error) {
-            console.error(
-                '[PROTECTION] Admin check failed:',
-                error.message
-            );
-
-            // Fail safely: do not punish someone if their role cannot
-            // be established because WhatsApp metadata is unavailable.
-            return false;
-        }
-
-        if (senderIsAdmin) {
-            return false;
+        if (specialHandled) {
+            return true;
         }
 
         const settings =
@@ -403,17 +558,17 @@ async function enforceProtection(
 
         const raw = msg.message || message || {};
         const content = unwrapContent(message || raw);
+        const body = String(
+            text || extractText(content) || ""
+        ).trim();
+
         const kind = mediaKind(content);
-        const body = String(text || '').trim();
 
         /*
          * ANTI-GROUP-MENTION
-         *
-         * Detects WhatsApp's groupStatusMentionMessage notification.
-         * This is separate from ordinary links and mass mentions.
          */
         if (
-            enabled('antigroupmention') &&
+            enabled("antigroupmention") &&
             isGroupStatusMention(raw)
         ) {
             return applyAction(
@@ -421,11 +576,8 @@ async function enforceProtection(
                 from,
                 sender,
                 msg,
-                getAction(
-                    settings,
-                    'antigroupmentionAction'
-                ),
-                'GROUP STATUS MENTION DETECTED'
+                getAction(settings, "antigroupmentionAction"),
+                "GROUP STATUS MENTION DETECTED"
             );
         }
 
@@ -436,7 +588,7 @@ async function enforceProtection(
             /(?:https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com\/|t\.me\/|telegram\.me\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]+\.(?:com|net|org|io|co|me|app|gg|xyz|info|dev|site|online)\b)/i;
 
         if (
-            enabled('antilink') &&
+            enabled("antilink") &&
             body &&
             linkRegex.test(body)
         ) {
@@ -445,15 +597,15 @@ async function enforceProtection(
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antilinkAction'),
-                'LINK DETECTED'
+                getAction(settings, "antilinkAction"),
+                "LINK DETECTED"
             );
         }
 
         /*
          * ANTITAG
          */
-        if (enabled('antitag')) {
+        if (enabled("antitag")) {
             const mentions =
                 getContextInfo(content).mentionedJid;
 
@@ -466,8 +618,8 @@ async function enforceProtection(
                     from,
                     sender,
                     msg,
-                    getAction(settings, 'antitagAction'),
-                    'MASS TAG DETECTED'
+                    getAction(settings, "antitagAction"),
+                    "MASS TAG DETECTED"
                 );
             }
         }
@@ -476,16 +628,16 @@ async function enforceProtection(
          * ANTISTICKER
          */
         if (
-            enabled('antisticker') &&
-            kind === 'sticker'
+            enabled("antisticker") &&
+            kind === "sticker"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antistickerAction'),
-                'STICKER NOT ALLOWED'
+                getAction(settings, "antistickerAction"),
+                "STICKER NOT ALLOWED"
             );
         }
 
@@ -493,16 +645,16 @@ async function enforceProtection(
          * ANTIGIF
          */
         if (
-            enabled('antigif') &&
-            kind === 'gif'
+            enabled("antigif") &&
+            kind === "gif"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antigifAction'),
-                'GIF NOT ALLOWED'
+                getAction(settings, "antigifAction"),
+                "GIF NOT ALLOWED"
             );
         }
 
@@ -510,16 +662,16 @@ async function enforceProtection(
          * ANTIVIDEO
          */
         if (
-            enabled('antivideo') &&
-            kind === 'video'
+            enabled("antivideo") &&
+            kind === "video"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antivideoAction'),
-                'VIDEO NOT ALLOWED'
+                getAction(settings, "antivideoAction"),
+                "VIDEO NOT ALLOWED"
             );
         }
 
@@ -527,16 +679,16 @@ async function enforceProtection(
          * ANTIIMAGE
          */
         if (
-            enabled('antiimage') &&
-            kind === 'image'
+            enabled("antiimage") &&
+            kind === "image"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antiimageAction'),
-                'IMAGE NOT ALLOWED'
+                getAction(settings, "antiimageAction"),
+                "IMAGE NOT ALLOWED"
             );
         }
 
@@ -544,16 +696,16 @@ async function enforceProtection(
          * ANTIAUDIO
          */
         if (
-            enabled('antiaudio') &&
-            kind === 'audio'
+            enabled("antiaudio") &&
+            kind === "audio"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'antiaudioAction'),
-                'AUDIO NOT ALLOWED'
+                getAction(settings, "antiaudioAction"),
+                "AUDIO NOT ALLOWED"
             );
         }
 
@@ -561,16 +713,16 @@ async function enforceProtection(
          * ANTICONTACT
          */
         if (
-            enabled('anticontact') &&
-            kind === 'contact'
+            enabled("anticontact") &&
+            kind === "contact"
         ) {
             return applyAction(
                 sock,
                 from,
                 sender,
                 msg,
-                getAction(settings, 'anticontactAction'),
-                'CONTACT NOT ALLOWED'
+                getAction(settings, "anticontactAction"),
+                "CONTACT NOT ALLOWED"
             );
         }
 
@@ -578,17 +730,13 @@ async function enforceProtection(
          * ANTIBADWORD
          */
         if (
-            enabled('antibadword') &&
+            enabled("antibadword") &&
             body
         ) {
             const customWords =
-                typeof database.getBadWords === 'function'
+                typeof database.getBadWords === "function"
                     ? database.getBadWords(from)
-                    : (
-                        Array.isArray(settings.badwords)
-                            ? settings.badwords
-                            : []
-                    );
+                    : [];
 
             const words = [
                 ...BAD_WORDS,
@@ -596,10 +744,10 @@ async function enforceProtection(
                     ? customWords
                     : [])
             ]
-                .map(word => String(word || '').trim())
+                .map(word => String(word || "").trim())
                 .filter(Boolean);
 
-            const matched = words.find(word =>
+            const matched = words.some(word =>
                 containsWord(body, word)
             );
 
@@ -609,11 +757,8 @@ async function enforceProtection(
                     from,
                     sender,
                     msg,
-                    getAction(
-                        settings,
-                        'antibadwordAction'
-                    ),
-                    'PROHIBITED LANGUAGE'
+                    getAction(settings, "antibadwordAction"),
+                    "PROHIBITED LANGUAGE"
                 );
             }
         }
@@ -621,7 +766,7 @@ async function enforceProtection(
         return false;
     } catch (error) {
         console.error(
-            '[PROTECTION] Enforcement error:',
+            "[PROTECTION] Enforcement error:",
             error
         );
 
