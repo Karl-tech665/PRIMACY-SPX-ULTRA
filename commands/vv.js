@@ -6,19 +6,31 @@
  *   Reply to the view-once with  .vv      sends it in the same chat
  *                                .vv dm   sends it to the bot owner's private chat
  *
- * The media is saved the moment it arrives (see utils/messageStore.js), so it
- * still works after WhatsApp has expired the original. Owner only.
+ * Download strategy, in order:
+ *   1. Stream straight from the quoted copy with downloadContentFromMessage
+ *      (no full message/key needed, no size limit - this is the method
+ *      Cyntron-X's working .vv uses, and it works because WhatsApp still
+ *      hands the bot itself a real mediaKey/directPath on a view-once
+ *      quote even though a human-readable client shows it as empty).
+ *   2. If that fails (quote genuinely has no keys), fall back to whatever
+ *      was cached the moment the view-once first arrived (viewOnceCache /
+ *      messageStore), the same safety net this command already had.
+ *
+ * Owner only.
  */
+
+const fs = require("fs");
+const { downloadContentFromMessage, downloadMediaMessage } = require("@whiskeysockets/baileys");
 
 const config = require("../config/config");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
-const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 const { pickMedia, findQuotedContext } = require("../utils/media");
 const { store } = require("../utils/messageStore");
 const viewOnceCache = require("../utils/viewOnceCache");
+const { createTempFilePath, deleteTempFile } = require("../utils/tempManager");
 
-const MAX_SIZE_MB = 50;
+const MAX_SIZE_MB = 50; // only enforced on the buffer-based fallback path
 
 const quietLogger = {
     level: "silent",
@@ -38,7 +50,16 @@ const cleanNumber = value =>
 
 const defaultCaption = () => `*Retrieved by ${config.BOT_NAME}*`;
 
-/* Finding the view-once inside the quoted message */
+const EXT_BY_TYPE = { image: "jpg", video: "mp4", audio: "mp4" };
+const STREAM_TYPE_BY_TYPE = { image: "image", video: "video", audio: "audio" };
+
+const WRAPPER_KEYS = [
+    "ephemeralMessage",
+    "viewOnceMessage",
+    "viewOnceMessageV2",
+    "viewOnceMessageV2Extension",
+    "documentWithCaptionMessage"
+];
 
 function extractViewOnceMedia(message) {
     if (!message) return null;
@@ -46,18 +67,10 @@ function extractViewOnceMedia(message) {
     let current = message;
     let wrapped = false;
 
-    const wrappers = [
-        "ephemeralMessage",
-        "viewOnceMessage",
-        "viewOnceMessageV2",
-        "viewOnceMessageV2Extension",
-        "documentWithCaptionMessage"
-    ];
-
     for (let i = 0; i < 10 && current; i++) {
         let next = null;
 
-        for (const key of wrappers) {
+        for (const key of WRAPPER_KEYS) {
             if (current[key]?.message) {
                 if (key.startsWith("viewOnceMessage")) wrapped = true;
                 next = current[key].message;
@@ -76,8 +89,6 @@ function extractViewOnceMedia(message) {
 
     return { type: media.kind, node: media.node };
 }
-
-/* Per-chat settings */
 
 function getPreferences(chatId) {
     const all = settingsStore.get("vv_preferences", {});
@@ -113,9 +124,35 @@ function buildCaption(preferences, mediaInfo, senderNumber) {
     return parts.join("\n");
 }
 
-/* Getting the media: saved copy first, then the stored original, then the quote */
+async function downloadDirect(info) {
+    const ext = EXT_BY_TYPE[info.type] || "bin";
+    const tmpPath = createTempFilePath("vv", ext);
 
-async function downloadFrom(sock, message) {
+    const dlStream = await downloadContentFromMessage(
+        info.node,
+        STREAM_TYPE_BY_TYPE[info.type]
+    );
+
+    const writeStream = fs.createWriteStream(tmpPath);
+
+    await new Promise((resolve, reject) => {
+        dlStream.pipe(writeStream);
+        writeStream.on("finish", resolve);
+        writeStream.on("error", reject);
+        dlStream.on("error", reject);
+    });
+
+    const { size } = fs.statSync(tmpPath);
+
+    if (!size) {
+        deleteTempFile(tmpPath);
+        throw new Error("empty stream");
+    }
+
+    return tmpPath;
+}
+
+async function downloadFromBuffer(sock, message) {
     const reuploadRequest =
         typeof sock?.updateMediaMessage === "function"
             ? sock.updateMediaMessage.bind(sock)
@@ -127,9 +164,8 @@ async function downloadFrom(sock, message) {
     });
 }
 
-async function getMedia(sock, msg, context, quotedInfo) {
+async function getMediaBuffer(sock, msg, context, quotedInfo) {
     const stanzaId = context.stanzaId;
-
     const cached = viewOnceCache.get(stanzaId);
 
     if (cached) {
@@ -140,13 +176,9 @@ async function getMedia(sock, msg, context, quotedInfo) {
     const chatId = context.remoteJid || msg.key.remoteJid;
     const original = store.messages[chatId]?.[stanzaId];
 
-    if (!original?.message) {
-        console.log(`[VV] id=${stanzaId} chat=${chatId} not found in the message store (cache miss AND store miss).`);
-    }
-
     if (original?.message) {
         try {
-            const buffer = await downloadFrom(sock, original);
+            const buffer = await downloadFromBuffer(sock, original);
 
             if (buffer?.length) {
                 const info = extractViewOnceMedia(original.message) || quotedInfo;
@@ -162,8 +194,6 @@ async function getMedia(sock, msg, context, quotedInfo) {
 
     if (!quotedInfo) return null;
 
-    console.log(`[VV] id=${stanzaId} falling back to the quoted copy (least reliable - WhatsApp often strips its media keys).`);
-
     const quotedMessage = {
         key: {
             remoteJid: chatId,
@@ -174,12 +204,10 @@ async function getMedia(sock, msg, context, quotedInfo) {
         message: context.quotedMessage
     };
 
-    const buffer = await downloadFrom(sock, quotedMessage);
+    const buffer = await downloadFromBuffer(sock, quotedMessage);
 
     return { buffer, type: quotedInfo.type, node: quotedInfo.node };
 }
-
-/* Subcommands that need no replied message */
 
 function handleSettings(sock, from, msg, args, chatId, prefix) {
     const sub = String(args[0] || "").toLowerCase();
@@ -279,7 +307,7 @@ function handleSettings(sock, from, msg, args, chatId, prefix) {
 
 module.exports = {
     name: "vv",
-    aliases: ["viewonce", "reveal", "readviewonce"],
+    aliases: ["vv2", "viewonce", "reveal", "readviewonce", "rvo", "readvo"],
     description: "Retrieve view-once media from a quoted message",
     category: "utility",
 
@@ -305,7 +333,6 @@ module.exports = {
 
         const quotedInfo = extractViewOnceMedia(context.quotedMessage);
 
-        // Not recognisable as view-once from the quote, and nothing saved for it.
         if (!quotedInfo && !viewOnceCache.get(context.stanzaId)) {
             return say(sock, from, msg, "❌ That message doesn't look like a view-once photo, video or audio.");
         }
@@ -322,8 +349,56 @@ module.exports = {
             destination = `${ownerNumber}@s.whatsapp.net`;
         }
 
+        const options = destination === from ? { quoted: msg } : undefined;
+        let tmpPath = null;
+
         try {
-            const media = await getMedia(sock, msg, context, quotedInfo);
+            if (quotedInfo) {
+                try {
+                    tmpPath = await downloadDirect(quotedInfo);
+
+                    const caption = buildCaption(
+                        getPreferences(chatId),
+                        quotedInfo,
+                        cleanNumber(context.participant || context.remoteJid)
+                    );
+
+                    if (quotedInfo.type === "image") {
+                        await sock.sendMessage(destination, {
+                            image: { url: tmpPath },
+                            ...(caption ? { caption } : {})
+                        }, options);
+                    } else if (quotedInfo.type === "video") {
+                        await sock.sendMessage(destination, {
+                            video: { url: tmpPath },
+                            ...(caption ? { caption } : {}),
+                            mimetype: quotedInfo.node?.mimetype || "video/mp4",
+                            ...(quotedInfo.node?.seconds ? { seconds: quotedInfo.node.seconds } : {})
+                        }, options);
+                    } else {
+                        await sock.sendMessage(destination, {
+                            audio: { url: tmpPath },
+                            mimetype: quotedInfo.node?.mimetype || "audio/mp4",
+                            ptt: Boolean(quotedInfo.node?.ptt)
+                        }, options);
+                    }
+
+                    await sock.sendMessage(from, { react: { text: "✅", key: msg.key } }).catch(() => {});
+
+                    if (destination !== from) {
+                        await say(sock, from, msg, "✅ Retrieved. Sent to the owner's private chat.");
+                    }
+
+                    return;
+                } catch (directError) {
+                    console.log(`[VV] direct stream failed (${directError.message}), falling back to cache/store.`);
+                } finally {
+                    if (tmpPath) deleteTempFile(tmpPath);
+                    tmpPath = null;
+                }
+            }
+
+            const media = await getMediaBuffer(sock, msg, context, quotedInfo);
 
             if (!media?.buffer?.length) {
                 throw new Error("WhatsApp gave back an empty file. This view-once may have arrived before the bot saved it. Ask for a new one.");
@@ -340,8 +415,6 @@ module.exports = {
                 media,
                 cleanNumber(context.participant || context.remoteJid)
             );
-
-            const options = destination === from ? { quoted: msg } : undefined;
 
             if (media.type === "image") {
                 await sock.sendMessage(destination, {
@@ -362,12 +435,16 @@ module.exports = {
                 }, options);
             }
 
+            await sock.sendMessage(from, { react: { text: "✅", key: msg.key } }).catch(() => {});
+
             if (destination !== from) {
                 await say(sock, from, msg, "✅ Retrieved. Sent to the owner's private chat.");
             }
         } catch (error) {
             console.error("[PRIMACY] VV retrieval failed:", error.message);
             return say(sock, from, msg, `❌ Could not retrieve that media: ${error.message || "Unknown error"}`);
+        } finally {
+            if (tmpPath) deleteTempFile(tmpPath);
         }
     }
 };
