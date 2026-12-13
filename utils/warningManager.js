@@ -7,9 +7,15 @@ const config = require("../config");
 const DEFAULT_MAX_WARNINGS = 3;
 
 function getMaxWarnings(group, override) {
-    const settings = group
-        ? database.getGroupSettings(group) || {}
-        : {};
+    let settings = {};
+
+    try {
+        settings = group
+            ? database.getGroupSettings(group) || {}
+            : {};
+    } catch (error) {
+        console.error("[WARNING MANAGER] Settings read failed:", error.message);
+    }
 
     const candidates = [
         override,
@@ -35,9 +41,11 @@ function getUserNumber(jid) {
         .split(":")[0];
 }
 
-function buildWarningMessage(user, reason, count, maxWarnings) {
-    const remaining = Math.max(0, maxWarnings - count);
+function buildWarningText(user, reason, count, maxWarnings) {
     const number = getUserNumber(user);
+    const total = Math.max(1, Number(maxWarnings) || DEFAULT_MAX_WARNINGS);
+    const current = Math.max(0, Number(count) || 0);
+    const remaining = Math.max(0, total - current);
     const label = String(reason || "GROUP RULE VIOLATION");
 
     return [
@@ -46,7 +54,7 @@ function buildWarningMessage(user, reason, count, maxWarnings) {
         "┃",
         `┃ @${number}, this is not allowed here.`,
         `┃ Reason: ${label}`,
-        `┃ Warnings: ${count}/${maxWarnings}`,
+        `┃ Warnings: ${current}/${total}`,
         `┃ Remaining warns: ${remaining}`,
         "╰━━━━━━━━━━━━━━━━⬣",
         "",
@@ -93,7 +101,6 @@ async function issueWarning(sock, group, user, reason, options = {}) {
 
     const count = Number(warningData?.count) || 0;
     const remaining = Math.max(0, maxWarnings - count);
-    const number = getUserNumber(user);
 
     if (count >= maxWarnings) {
         let removed = false;
@@ -126,6 +133,8 @@ async function issueWarning(sock, group, user, reason, options = {}) {
                 );
             }
         }
+
+        const number = getUserNumber(user);
 
         const message = removed
             ? [
@@ -176,7 +185,7 @@ async function issueWarning(sock, group, user, reason, options = {}) {
 
     try {
         await sock.sendMessage(group, {
-            text: buildWarningMessage(
+            text: buildWarningText(
                 user,
                 warningReason,
                 count,
@@ -210,5 +219,6 @@ async function issueWarning(sock, group, user, reason, options = {}) {
 
 module.exports = {
     issueWarning,
-    getMaxWarnings
+    getMaxWarnings,
+    buildWarningText
 };
