@@ -40,23 +40,16 @@ function buildWarningText(user, reason, count, limit) {
     ].join('\n');
 }
 
-async function issueWarning(
-    sock,
-    group,
-    user,
-    reason,
-    options = {}
-) {
-    if (!group || !group.endsWith('@g.us')) {
+async function issueWarning(sock, group, user, reason, options = {}) {
+    if (!group || !String(group).endsWith('@g.us')) {
         throw new Error('Warnings can only be issued in a group.');
     }
 
-    if (!user) {
-        throw new Error('A valid group member is required.');
+    if (!user || typeof user !== 'string' || !user.includes('@')) {
+        throw new Error('A valid group member JID is required.');
     }
 
-    // Reuse an existing warning key when WhatsApp alternates between
-    // a phone JID and its linked LID for the same member.
+    // Keep one warning history when WhatsApp alternates between PN and LID.
     const aliases = new Set([String(user)]);
 
     try {
@@ -71,14 +64,19 @@ async function issueWarning(
             aliases.add(`${id}@lid`);
             aliases.add(`${id}@hosted.lid`);
         }
-    } catch {}
+    } catch (error) {
+        // The supplied JID remains usable if identity lookup fails.
+    }
 
     let warningUser = String(user);
-    let highestCount = 0;
+    let highestCount = -1;
 
     for (const candidate of aliases) {
         const existing = database.getWarnings(group, candidate);
-        const count = Number(existing?.count) || 0;
+        const count = Math.max(
+            0,
+            Number(existing?.count) || 0
+        );
 
         if (count > highestCount) {
             highestCount = count;
@@ -102,7 +100,12 @@ async function issueWarning(
     await sock.sendMessage(
         group,
         {
-            text: buildWarningText(user, reason, count, limit),
+            text: buildWarningText(
+                user,
+                reason,
+                count,
+                limit
+            ),
             mentions: [user]
         },
         options.quoted
@@ -127,11 +130,15 @@ async function issueWarning(
                     'remove'
                 );
 
-                database.clearWarnings(group, warningUser);
+                database.clearWarnings(
+                    group,
+                    warningUser
+                );
+
                 removed = true;
             }
         } catch (error) {
-            removalError = error.message;
+            removalError = error.message || String(error);
         }
 
         if (removalError) {
@@ -140,7 +147,7 @@ async function issueWarning(
                     `⚠️ Warning limit reached for @${userNumber(user)}, ` +
                     `but removal failed: ${removalError}`,
                 mentions: [user]
-            });
+            }).catch(() => {});
         }
     }
 
