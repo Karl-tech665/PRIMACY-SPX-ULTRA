@@ -16,13 +16,6 @@ function mediaKind(m) {
     return null;
 }
 
-// Matches the same two view-once formats commands/vv.js detects:
-// 1. The older "wrapper" messages (viewOnceMessage/viewOnceMessageV2/etc.
-//    containing the real image/video/audio inside .message).
-// 2. The newer flat format, where imageMessage/videoMessage/audioMessage
-//    itself just carries a "viewOnce: true" flag with no wrapper at all.
-// The old version here only checked case 1, so a view-once sent in the
-// newer flat format slipped straight past .antiviewonce.
 function isViewOnce(raw) {
     let current = raw;
     let wrapped = false;
@@ -59,11 +52,40 @@ function isViewOnce(raw) {
     );
 }
 
+// How often (per group) to warn an admin that deleting failed, so one bad
+// message doesn't spam the group with the same warning over and over.
+const DELETE_FAIL_NOTICE_MS = 10 * 60 * 1000;
+const deleteFailNoticed = new Map();
+
 // Carries out whichever action a feature is configured for.
 // "delete" removes the message quietly. "warn" also posts a warning.
 // "kick" removes the message and the sender, with an announcement.
 async function applyAction(sock, from, sender, msg, action, label) {
-    try { await sock.sendMessage(from, { delete: msg.key }); } catch (e) {}
+    let deleted = false;
+
+    try {
+        await sock.sendMessage(from, { delete: msg.key });
+        deleted = true;
+    } catch (e) {}
+
+    // Deleting someone else's message requires the BOT itself to be a
+    // group admin. When it isn't, the delete above fails with no error
+    // surfaced anywhere - every "antilink ON" feature then looks like it
+    // does nothing at all, with zero feedback to explain why. Surface it,
+    // the same way the kick branch below already does for its own failure.
+    if (!deleted) {
+        const last = deleteFailNoticed.get(from) || 0;
+
+        if (Date.now() - last > DELETE_FAIL_NOTICE_MS) {
+            deleteFailNoticed.set(from, Date.now());
+
+            await sock.sendMessage(from, {
+                text: `⚠️ *${label}* matched a message, but I couldn't delete it.\n` +
+                    `Make me a group admin so I can actually remove messages, ` +
+                    `otherwise this (and every other anti-* feature) only reacts to messages, it can't act on them.`
+            }).catch(() => {});
+        }
+    }
 
     if (action === 'kick') {
         let removed = false;
@@ -99,11 +121,6 @@ async function enforceProtection(sock, from, sender, msg, text, m) {
         const senderIsAdmin = await isAdmin(sock, from, sender);
         if (senderIsAdmin || msg.key.fromMe) return false;
 
-        // Reads from the SAME store every .anti* command writes to
-        // (database/groups.json via database/index.js). The old
-        // utils/groupSettingsStore.js file is no longer written to by any
-        // command, so reading from it here made every toggle a no-op -
-        // this is the actual fix for "antilink off still detects links".
         const settings = database.getGroupSettings(from) || {};
 
         const on = (key) => !!settings[key];
