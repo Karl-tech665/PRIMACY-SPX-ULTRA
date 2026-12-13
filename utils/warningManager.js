@@ -25,6 +25,7 @@ function buildWarningText(user, reason, count, limit) {
 
     return [
         '╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣',
+        '┃',
         '┃ ⚠️ 𝐖𝐀𝐑𝐍𝐈𝐍𝐆 — 𝐑𝐔𝐋𝐄 𝐕𝐈𝐎𝐋𝐀𝐓𝐈𝐎𝐍 ❌',
         '┃',
         `┃ 👤 ${tag}`,
@@ -40,16 +41,21 @@ function buildWarningText(user, reason, count, limit) {
     ].join('\n');
 }
 
-async function issueWarning(sock, group, user, reason, options = {}) {
-    if (!group || !String(group).endsWith('@g.us')) {
+async function issueWarning(
+    sock,
+    group,
+    user,
+    reason,
+    options = {}
+) {
+    if (!group || !group.endsWith('@g.us')) {
         throw new Error('Warnings can only be issued in a group.');
     }
 
-    if (!user || typeof user !== 'string' || !user.includes('@')) {
-        throw new Error('A valid group member JID is required.');
+    if (!user) {
+        throw new Error('A valid group member is required.');
     }
 
-    // Keep one warning history when WhatsApp alternates between PN and LID.
     const aliases = new Set([String(user)]);
 
     try {
@@ -59,24 +65,24 @@ async function issueWarning(sock, group, user, reason, options = {}) {
             new Set()
         );
 
-        for (const id of ids) {
+        for (const id of ids || []) {
             aliases.add(`${id}@s.whatsapp.net`);
             aliases.add(`${id}@lid`);
             aliases.add(`${id}@hosted.lid`);
         }
     } catch (error) {
-        // The supplied JID remains usable if identity lookup fails.
+        console.warn(
+            '[WARNING] Could not resolve member aliases:',
+            error.message
+        );
     }
 
     let warningUser = String(user);
-    let highestCount = -1;
+    let highestCount = 0;
 
     for (const candidate of aliases) {
         const existing = database.getWarnings(group, candidate);
-        const count = Math.max(
-            0,
-            Number(existing?.count) || 0
-        );
+        const count = Number(existing?.count) || 0;
 
         if (count > highestCount) {
             highestCount = count;
@@ -92,20 +98,16 @@ async function issueWarning(sock, group, user, reason, options = {}) {
         reason || 'Breaking group rules'
     );
 
-    const count = Math.max(
-        1,
-        Number(record?.count) || 1
-    );
+    if (!record || !Number.isFinite(Number(record.count))) {
+        throw new Error('The warning could not be saved to the database.');
+    }
+
+    const count = Math.max(1, Number(record.count));
 
     await sock.sendMessage(
         group,
         {
-            text: buildWarningText(
-                user,
-                reason,
-                count,
-                limit
-            ),
+            text: buildWarningText(user, reason, count, limit),
             mentions: [user]
         },
         options.quoted
@@ -130,15 +132,11 @@ async function issueWarning(sock, group, user, reason, options = {}) {
                     'remove'
                 );
 
-                database.clearWarnings(
-                    group,
-                    warningUser
-                );
-
+                database.clearWarnings(group, warningUser);
                 removed = true;
             }
         } catch (error) {
-            removalError = error.message || String(error);
+            removalError = error.message;
         }
 
         if (removalError) {
