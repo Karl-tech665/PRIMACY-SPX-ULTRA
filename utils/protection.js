@@ -1,4 +1,4 @@
-const { isAdmin } = require('./auth');
+const { isAdmin, isBotAdmin } = require('./auth');
 const database = require('../database');
 
 const spamTracker = new Map();
@@ -16,6 +16,11 @@ function mediaKind(m) {
     return null;
 }
 
+// Matches the same two view-once formats commands/vv.js detects:
+// 1. The older "wrapper" messages (viewOnceMessage/viewOnceMessageV2/etc.
+//    containing the real image/video/audio inside .message).
+// 2. The newer flat format, where imageMessage/videoMessage/audioMessage
+//    itself just carries a "viewOnce: true" flag with no wrapper at all.
 function isViewOnce(raw) {
     let current = raw;
     let wrapped = false;
@@ -52,40 +57,11 @@ function isViewOnce(raw) {
     );
 }
 
-// How often (per group) to warn an admin that deleting failed, so one bad
-// message doesn't spam the group with the same warning over and over.
-const DELETE_FAIL_NOTICE_MS = 10 * 60 * 1000;
-const deleteFailNoticed = new Map();
-
 // Carries out whichever action a feature is configured for.
 // "delete" removes the message quietly. "warn" also posts a warning.
 // "kick" removes the message and the sender, with an announcement.
 async function applyAction(sock, from, sender, msg, action, label) {
-    let deleted = false;
-
-    try {
-        await sock.sendMessage(from, { delete: msg.key });
-        deleted = true;
-    } catch (e) {}
-
-    // Deleting someone else's message requires the BOT itself to be a
-    // group admin. When it isn't, the delete above fails with no error
-    // surfaced anywhere - every "antilink ON" feature then looks like it
-    // does nothing at all, with zero feedback to explain why. Surface it,
-    // the same way the kick branch below already does for its own failure.
-    if (!deleted) {
-        const last = deleteFailNoticed.get(from) || 0;
-
-        if (Date.now() - last > DELETE_FAIL_NOTICE_MS) {
-            deleteFailNoticed.set(from, Date.now());
-
-            await sock.sendMessage(from, {
-                text: `⚠️ *${label}* matched a message, but I couldn't delete it.\n` +
-                    `Make me a group admin so I can actually remove messages, ` +
-                    `otherwise this (and every other anti-* feature) only reacts to messages, it can't act on them.`
-            }).catch(() => {});
-        }
-    }
+    try { await sock.sendMessage(from, { delete: msg.key }); } catch (e) {}
 
     if (action === 'kick') {
         let removed = false;
@@ -118,9 +94,24 @@ async function applyAction(sock, from, sender, msg, action, label) {
 // `m` is the unwrapped content, used for everything else.
 async function enforceProtection(sock, from, sender, msg, text, m) {
     try {
-        const senderIsAdmin = await isAdmin(sock, from, sender);
-        if (senderIsAdmin || msg.key.fromMe) return false;
+        // A message sent from the bot's own number (fromMe) is now treated
+        // normally: it gets checked like anyone else's message, UNLESS that
+        // account is actually a group admin. Admin status for a fromMe
+        // message is checked via isBotAdmin (matched against sock.user's
+        // own id/lid/jid) rather than isAdmin's sender-string matching,
+        // because the fragile string index.js builds for "this is me"
+        // can fail to match the group's member list under WhatsApp's
+        // @lid rollout - the exact bug already fixed for command
+        // permissions in utils/commandLoader.js. Reusing isBotAdmin here
+        // keeps that fix consistent instead of re-introducing the bug.
+        const senderIsAdmin = msg.key.fromMe
+            ? await isBotAdmin(sock, from)
+            : await isAdmin(sock, from, sender, msg);
 
+        if (senderIsAdmin) return false;
+
+        // Reads from the SAME store every .anti* command writes to
+        // (database/groups.json via database/index.js).
         const settings = database.getGroupSettings(from) || {};
 
         const on = (key) => !!settings[key];
