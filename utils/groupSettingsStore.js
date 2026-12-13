@@ -1,23 +1,36 @@
-const fs = require('fs');
-const path = require('path');
-const DATA_PATH = path.join(__dirname, '../config/groupSettings.json');
 
-function load() {
-    try { return fs.existsSync(DATA_PATH) ? JSON.parse(fs.readFileSync(DATA_PATH, 'utf8')) : {}; } catch { return {}; }
-}
-function save(data) {
-    fs.mkdirSync(path.dirname(DATA_PATH), { recursive: true });
-    fs.writeFileSync(DATA_PATH, JSON.stringify(data, null, 2));
-}
+"use strict";
 
-let state = load();
+// Keep the command-facing group settings API, but store every setting in
+// the same database used by the protection engine.
+const database = require("../database");
 
 function get(jid, key, fallback = undefined) {
-    return state[jid] && key in state[jid] ? state[jid][key] : fallback;
+    if (!jid || !key) return fallback;
+
+    try {
+        const settings = database.getGroupSettings(jid) || {};
+
+        return Object.prototype.hasOwnProperty.call(settings, key)
+            ? settings[key]
+            : fallback;
+    } catch (error) {
+        console.error("[GROUP SETTINGS] Read failed:", error.message);
+        return fallback;
+    }
 }
+
 function set(jid, key, value) {
-    if (!state[jid]) state[jid] = {};
-    state[jid][key] = value;
-    save(state);
+    if (!jid || !key) return false;
+
+    try {
+        return database.updateGroupSettings(jid, {
+            [key]: value
+        });
+    } catch (error) {
+        console.error("[GROUP SETTINGS] Write failed:", error.message);
+        return false;
+    }
 }
+
 module.exports = { get, set };
