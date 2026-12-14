@@ -69,7 +69,7 @@ function ownerSwitch(name, icon, label, note) {
     };
 }
 
-function groupSwitch(name, label, defaultOn = false) {
+function groupSwitch(name, label, defaultOn = false, settingKey = name) {
     return {
         name,
         async execute(sock, from, args, msg, extra = {}) {
@@ -80,8 +80,8 @@ function groupSwitch(name, label, defaultOn = false) {
             if (!isOwner(sender, extra) && !(await isAdmin(sock, from, sender)))
                 return say(sock, from, msg, "❌ Admin/Owner only.");
 
-            const value = nextValue(args[0], groupSettings.get(from, name, defaultOn));
-            groupSettings.set(from, name, value);
+            const value = nextValue(args[0], groupSettings.get(from, settingKey, defaultOn));
+            groupSettings.set(from, settingKey, value);
 
             await say(sock, from, msg, `🛡️ ${label}: *${value ? "ON" : "OFF"}*`);
         }
@@ -398,7 +398,7 @@ module.exports = [
     },
 
     antilinkCommand(),
-    groupSwitch("antispam", "Antispam", true),
+    groupSwitch("antispam", "Antispam", true, "antiSpam"),
     groupSwitch("antitag", "Antitag"),
     groupSwitch("antiviewonce", "Anti-view-once"),
     groupSwitch("antisticker", "Antisticker"),
