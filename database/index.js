@@ -1,6 +1,11 @@
+
+"use strict";
+
 const fs = require("fs");
 const path = require("path");
-const config = require("../config/config");
+
+// Load config/index.js, which contains defaultGroupSettings.
+const config = require("../config");
 
 const DB_DIR = __dirname;
 
@@ -30,7 +35,7 @@ const defaults = {
   session: {}
 };
 
-const cache = {};
+const cache = Object.create(null);
 
 function read(file) {
   if (cache[file] !== undefined) return cache[file];
@@ -47,6 +52,7 @@ function read(file) {
   if (data === undefined) {
     try {
       const backup = file + ".bak";
+
       if (fs.existsSync(backup)) {
         const content = fs.readFileSync(backup, "utf8");
         data = JSON.parse(content);
@@ -57,7 +63,11 @@ function read(file) {
     }
   }
 
-  if (data === undefined || data === null) {
+  if (
+    data === undefined ||
+    data === null ||
+    typeof data !== "object"
+  ) {
     data = {};
   }
 
@@ -70,17 +80,29 @@ function write(file, data) {
 
   try {
     const temporary = file + ".tmp";
-    fs.writeFileSync(temporary, JSON.stringify(data, null, 2), "utf8");
+
+    fs.writeFileSync(
+      temporary,
+      JSON.stringify(data, null, 2),
+      "utf8"
+    );
 
     if (fs.existsSync(file)) {
       try {
         fs.copyFileSync(file, file + ".bak");
-      } catch {}
+      } catch (error) {
+        // Backup failure does not block the primary write.
+      }
     }
 
     fs.renameSync(temporary, file);
   } catch (error) {
-    console.error("[DB] Write failed:", path.basename(file), error.message);
+    console.error(
+      "[DB] Write failed:",
+      path.basename(file),
+      error.message
+    );
+
     return false;
   }
 
@@ -89,31 +111,68 @@ function write(file, data) {
 
 for (const [name, file] of Object.entries(FILES)) {
   if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, JSON.stringify(defaults[name], null, 2));
+    fs.writeFileSync(
+      file,
+      JSON.stringify(defaults[name], null, 2)
+    );
   }
+}
+
+/* GROUP SETTINGS */
+
+function getDefaultGroupSettings() {
+  const configured = config.defaultGroupSettings;
+
+  return configured && typeof configured === "object"
+    ? configured
+    : {};
 }
 
 function getGroupSettings(jid) {
   const groups = read(FILES.groups);
 
-  if (!groups[jid]) {
-    groups[jid] = { ...(config.defaultGroupSettings || {}) };
+  const current =
+    groups[jid] && typeof groups[jid] === "object"
+      ? groups[jid]
+      : {};
+
+  // Preserve existing settings and add any missing defaults.
+  const merged = {
+    ...getDefaultGroupSettings(),
+    ...current
+  };
+
+  if (
+    !groups[jid] ||
+    JSON.stringify(current) !== JSON.stringify(merged)
+  ) {
+    groups[jid] = merged;
     write(FILES.groups, groups);
   }
 
-  return groups[jid];
+  return merged;
 }
 
 function updateGroupSettings(jid, settings) {
   const groups = read(FILES.groups);
 
+  const current =
+    groups[jid] && typeof groups[jid] === "object"
+      ? groups[jid]
+      : {};
+
   groups[jid] = {
-    ...(groups[jid] || config.defaultGroupSettings || {}),
-    ...settings
+    ...getDefaultGroupSettings(),
+    ...current,
+    ...(settings && typeof settings === "object"
+      ? settings
+      : {})
   };
 
   return write(FILES.groups, groups);
 }
+
+/* USERS */
 
 function getUser(jid) {
   const users = read(FILES.users);
@@ -124,6 +183,7 @@ function getUser(jid) {
       premium: false,
       banned: false
     };
+
     write(FILES.users, users);
   }
 
@@ -132,9 +192,16 @@ function getUser(jid) {
 
 function updateUser(jid, data) {
   const users = read(FILES.users);
-  users[jid] = { ...(users[jid] || {}), ...data };
+
+  users[jid] = {
+    ...(users[jid] || {}),
+    ...data
+  };
+
   return write(FILES.users, users);
 }
+
+/* WARNINGS */
 
 function getWarnings(group, user) {
   return read(FILES.warnings)[`${group}_${user}`] || {
@@ -147,15 +214,22 @@ function addWarning(group, user, reason) {
   const warnings = read(FILES.warnings);
   const key = `${group}_${user}`;
 
-  if (!warnings[key]) warnings[key] = { count: 0, warnings: [] };
+  if (!warnings[key]) {
+    warnings[key] = {
+      count: 0,
+      warnings: []
+    };
+  }
 
   warnings[key].count++;
+
   warnings[key].warnings.push({
     reason,
     date: Date.now()
   });
 
   write(FILES.warnings, warnings);
+
   return warnings[key];
 }
 
@@ -163,36 +237,56 @@ function removeWarning(group, user) {
   const warnings = read(FILES.warnings);
   const key = `${group}_${user}`;
 
-  if (!warnings[key] || warnings[key].count <= 0) return false;
+  if (!warnings[key] || warnings[key].count <= 0) {
+    return false;
+  }
 
   warnings[key].count--;
   warnings[key].warnings.pop();
+
   return write(FILES.warnings, warnings);
 }
 
 function clearWarnings(group, user) {
   const warnings = read(FILES.warnings);
+
   delete warnings[`${group}_${user}`];
+
   return write(FILES.warnings, warnings);
 }
 
+/* MODERATORS */
+
 function getModerators() {
-  return read(FILES.mods).moderators || [];
+  const moderators = read(FILES.mods).moderators;
+
+  return Array.isArray(moderators)
+    ? moderators
+    : [];
 }
 
 function addModerator(jid) {
   const mods = read(FILES.mods);
-  if (!Array.isArray(mods.moderators)) mods.moderators = [];
 
-  if (mods.moderators.includes(jid)) return false;
+  if (!Array.isArray(mods.moderators)) {
+    mods.moderators = [];
+  }
+
+  if (mods.moderators.includes(jid)) {
+    return false;
+  }
 
   mods.moderators.push(jid);
+
   return write(FILES.mods, mods);
 }
 
 function removeModerator(jid) {
   const mods = read(FILES.mods);
-  mods.moderators = (mods.moderators || []).filter(item => item !== jid);
+
+  mods.moderators = (mods.moderators || [])
+    .filter(item => item !== jid);
+
   return write(FILES.mods, mods);
 }
 
@@ -204,6 +298,7 @@ function isOwner(jid) {
   if (isModerator(jid)) return true;
 
   const configData = require("../config/config");
+
   const sessionDir = path.join(
     __dirname,
     configData.sessionName || "session"
@@ -216,48 +311,78 @@ function isOwner(jid) {
 
   try {
     if (fs.existsSync(mapping)) {
-      const mapped = JSON.parse(fs.readFileSync(mapping, "utf8").trim());
+      const mapped = JSON.parse(
+        fs.readFileSync(mapping, "utf8").trim()
+      );
+
       return getModerators().includes(String(mapped));
     }
-  } catch {}
+  } catch (error) {
+    // Missing or malformed mappings are not owner matches.
+  }
 
   return false;
 }
 
+/* BAD WORDS */
+
 function getBadWords(group) {
   const settings = getGroupSettings(group);
-  return Array.isArray(settings.badwords) ? settings.badwords : [];
+
+  return Array.isArray(settings.badwords)
+    ? settings.badwords
+    : [];
 }
 
 function addBadWord(group, word) {
   const settings = getGroupSettings(group);
   const clean = String(word).toLowerCase().trim();
 
-  if (!Array.isArray(settings.badwords)) settings.badwords = [];
-  if (settings.badwords.includes(clean)) return false;
+  if (!Array.isArray(settings.badwords)) {
+    settings.badwords = [];
+  }
+
+  if (settings.badwords.includes(clean)) {
+    return false;
+  }
 
   settings.badwords.push(clean);
+
   return updateGroupSettings(group, settings);
 }
 
 function removeBadWord(group, word) {
   const settings = getGroupSettings(group);
-  if (!Array.isArray(settings.badwords)) return false;
+
+  if (!Array.isArray(settings.badwords)) {
+    return false;
+  }
 
   const clean = String(word).toLowerCase().trim();
   const oldLength = settings.badwords.length;
 
-  settings.badwords = settings.badwords.filter(item => item !== clean);
+  settings.badwords = settings.badwords.filter(
+    item => item !== clean
+  );
 
-  if (settings.badwords.length === oldLength) return false;
+  if (settings.badwords.length === oldLength) {
+    return false;
+  }
+
   return updateGroupSettings(group, settings);
 }
 
+/* MUTED USERS */
+
 function muteUser(group, jid) {
   const muted = read(FILES.muted);
-  if (!Array.isArray(muted[group])) muted[group] = [];
 
-  const number = jid.split("@")[0] + "@s.whatsapp.net";
+  if (!Array.isArray(muted[group])) {
+    muted[group] = [];
+  }
+
+  const number =
+    jid.split("@")[0] + "@s.whatsapp.net";
 
   if (!muted[group].includes(number)) {
     muted[group].push(number);
@@ -268,20 +393,33 @@ function muteUser(group, jid) {
 
 function unmuteUser(group, jid) {
   const muted = read(FILES.muted);
-  if (!Array.isArray(muted[group])) return false;
 
-  const number = jid.split("@")[0] + "@s.whatsapp.net";
+  if (!Array.isArray(muted[group])) {
+    return false;
+  }
+
+  const number =
+    jid.split("@")[0] + "@s.whatsapp.net";
+
   const oldLength = muted[group].length;
 
-  muted[group] = muted[group].filter(item => item !== number);
+  muted[group] = muted[group].filter(
+    item => item !== number
+  );
 
-  if (muted[group].length === oldLength) return false;
+  if (muted[group].length === oldLength) {
+    return false;
+  }
+
   return write(FILES.muted, muted);
 }
 
 function isUserMuted(group, jid) {
   const muted = read(FILES.muted);
-  const number = jid.split("@")[0] + "@s.whatsapp.net";
+
+  const number =
+    jid.split("@")[0] + "@s.whatsapp.net";
+
   return (muted[group] || []).includes(number);
 }
 
@@ -289,11 +427,18 @@ function getMutedUsers(group) {
   return read(FILES.muted)[group] || [];
 }
 
+/* BOT MODE */
+
 function getBotMode() {
   return read(FILES.botmode).mode || "public";
 }
 
-const VALID_BOT_MODES = ["public", "private", "group", "pm"];
+const VALID_BOT_MODES = [
+  "public",
+  "private",
+  "group",
+  "pm"
+];
 
 function setBotMode(mode) {
   if (!VALID_BOT_MODES.includes(mode)) {
@@ -302,6 +447,8 @@ function setBotMode(mode) {
 
   return write(FILES.botmode, { mode });
 }
+
+/* BOT SETTINGS */
 
 const BOT_SETTINGS_DEFAULTS = {
   prefix: ".",
@@ -329,6 +476,7 @@ const BOT_SETTINGS_DEFAULTS = {
 
 function getBotSetting(key) {
   const settings = read(FILES.settings);
+
   return settings[key] !== undefined
     ? settings[key]
     : BOT_SETTINGS_DEFAULTS[key];
@@ -336,7 +484,9 @@ function getBotSetting(key) {
 
 function setBotSetting(key, value) {
   const settings = read(FILES.settings);
+
   settings[key] = value;
+
   return write(FILES.settings, settings);
 }
 
@@ -349,22 +499,34 @@ function getAllBotSettings() {
 
 function updateBotSettings(data) {
   const settings = read(FILES.settings);
+
   Object.assign(settings, data);
+
   return write(FILES.settings, settings);
 }
+
+/* ANTI-FORWARD */
 
 function getAntiforwardSettings(group) {
   const settings = getGroupSettings(group);
 
   return {
     antiforward: settings.antiforward === true,
-    antiforwardAction: settings.antiforwardAction || "delete",
-    antiforwardWarnings: settings.antiforwardWarnings || {},
-    antiforwardMaxWarnings: settings.antiforwardMaxWarnings || 3
+    antiforwardAction:
+      settings.antiforwardAction || "delete",
+    antiforwardWarnings:
+      settings.antiforwardWarnings || {},
+    antiforwardMaxWarnings:
+      settings.antiforwardMaxWarnings || 3
   };
 }
 
-function updateAntiforwardSettings(group, enabled, action = "delete", maxWarnings = 3) {
+function updateAntiforwardSettings(
+  group,
+  enabled,
+  action = "delete",
+  maxWarnings = 3
+) {
   return updateGroupSettings(group, {
     antiforward: enabled,
     antiforwardAction: action,
@@ -383,41 +545,63 @@ function addAntiforwardWarning(group, user) {
     (settings.antiforwardWarnings[user] || 0) + 1;
 
   updateGroupSettings(group, settings);
+
   return settings.antiforwardWarnings[user];
 }
 
 function getAntiforwardWarningCount(group, user) {
   const settings = getGroupSettings(group);
+
   return settings.antiforwardWarnings?.[user] || 0;
 }
 
 function clearAntiforwardWarning(group, user) {
   const settings = getGroupSettings(group);
-  if (!settings.antiforwardWarnings) return false;
+
+  if (!settings.antiforwardWarnings) {
+    return false;
+  }
 
   delete settings.antiforwardWarnings[user];
+
   return updateGroupSettings(group, settings);
 }
 
 function clearAllAntiforwardWarnings(group, user) {
   const settings = getGroupSettings(group);
-  if (!settings.antiforwardWarnings) return false;
+
+  if (!settings.antiforwardWarnings) {
+    return false;
+  }
 
   settings.antiforwardWarnings[user] = 0;
+
   return updateGroupSettings(group, settings);
 }
 
+/* SESSION DATABASE */
+
 function saveSession(filePath) {
   try {
-    if (!fs.existsSync(filePath)) return false;
+    if (!fs.existsSync(filePath)) {
+      return false;
+    }
 
     const session = read(FILES.session);
-    session.creds = fs.readFileSync(filePath).toString("base64");
+
+    session.creds = fs
+      .readFileSync(filePath)
+      .toString("base64");
+
     session.savedAt = Date.now();
 
     return write(FILES.session, session);
   } catch (error) {
-    console.error("[SESSION-DB] saveSession error:", error.message);
+    console.error(
+      "[SESSION-DB] saveSession error:",
+      error.message
+    );
+
     return false;
   }
 }
@@ -429,6 +613,8 @@ function getSession() {
 function clearSession() {
   return write(FILES.session, {});
 }
+
+/* STATUS SETTINGS */
 
 function loadSettings() {
   const settings = getAllBotSettings();
@@ -452,6 +638,8 @@ function saveSettings(data) {
   });
 }
 
+/* EMOJI HELPERS */
+
 function cleanEmoji(value) {
   return String(value).replace(
     /[\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}\u200D\u200B\uFEFF]/gu,
@@ -460,55 +648,73 @@ function cleanEmoji(value) {
 }
 
 function pickEmoji(settings) {
-  if (settings.randomEmoji && settings.emojiPool?.length) {
+  if (
+    settings.randomEmoji &&
+    settings.emojiPool?.length
+  ) {
     return settings.emojiPool[
-      Math.floor(Math.random() * settings.emojiPool.length)
+      Math.floor(
+        Math.random() * settings.emojiPool.length
+      )
     ];
   }
 
   return settings.emoji;
 }
 
+/* EXPORTS */
+
 module.exports = {
   getGroupSettings,
   updateGroupSettings,
+
   getUser,
   updateUser,
+
   getWarnings,
   addWarning,
   removeWarning,
   clearWarnings,
+
   getModerators,
   addModerator,
   removeModerator,
   isModerator,
   isOwner,
+
   getBadWords,
   addBadWord,
   removeBadWord,
+
   muteUser,
   unmuteUser,
   isUserMuted,
   getMutedUsers,
+
   getBotMode,
   setBotMode,
   VALID_BOT_MODES,
+
   getBotSetting,
   setBotSetting,
   getAllBotSettings,
   updateBotSettings,
   BOT_SETTINGS_DEFAULTS,
+
   getAntiforwardSettings,
   updateAntiforwardSettings,
   addAntiforwardWarning,
   getAntiforwardWarningCount,
   clearAntiforwardWarning,
   clearAllAntiforwardWarnings,
+
   saveSession,
   getSession,
   clearSession,
+
   loadSettings,
   saveSettings,
+
   cleanEmoji,
   pickEmoji
 };
