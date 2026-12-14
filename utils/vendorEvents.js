@@ -15,6 +15,30 @@ function getAdaptedCommands() {
     );
 }
 
+/*
+ * These handlers are owned by utils/protection.js, which is called by the
+ * primary messages.upsert handler in index.js. Do not invoke AntiTagAdmins
+ * again from this secondary event listener.
+ */
+function isPrimaryProtectionHandler(command) {
+    const identifiers = [
+        command?.name,
+        command?.command,
+        ...(Array.isArray(command?.aliases) ? command.aliases : [])
+    ]
+        .map(value => String(value || "").trim().toLowerCase())
+        .filter(Boolean);
+
+    return identifiers.some(identifier =>
+        [
+            "antitagadmins",
+            "antitagadmin",
+            "antiadmintag",
+            "notagadmin"
+        ].includes(identifier)
+    );
+}
+
 async function invoke(command, method, ...args) {
     if (typeof command?.[method] !== "function") {
         return undefined;
@@ -146,6 +170,10 @@ async function handleGroupMessage(
     from
 ) {
     for (const command of adaptedCommands) {
+        if (isPrimaryProtectionHandler(command)) {
+            continue;
+        }
+
         await invoke(
             command,
             "handleMessage",
@@ -157,29 +185,9 @@ async function handleGroupMessage(
         );
     }
 
-    for (const method of [
-        "handleAntiforward",
-        "handleAntispam",
-        "handleAntiviewonce"
-    ]) {
-        for (const command of adaptedCommands) {
-            const result = await invoke(
-                command,
-                method,
-                sock,
-                msg,
-                groupMetadata
-            );
-
-            if (result === true) {
-                return true;
-            }
-        }
-    }
-
-    // The primary index.js messages.upsert handler owns protection
-    // enforcement. Do not run it again here: duplicate listeners can issue
-    // two warnings or repeat a kick for the same incoming message.
+    // Protection handlers are intentionally not called from this secondary
+    // listener. utils/protection.js is the single owner of AntiTagAdmins,
+    // AntiSpam, AntiForward and AntiViewOnce message enforcement.
 
     const text = getMessageText(msg);
 
