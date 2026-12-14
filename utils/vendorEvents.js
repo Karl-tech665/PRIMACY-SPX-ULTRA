@@ -4,22 +4,17 @@
 const { commands } = require("./commandLoader");
 const settingsStore = require("./settingsStore");
 const messageStore = require("./messageStore");
+const identity = require("./identity");
 const { applyStyle } = require("./style");
 
 const attachedSockets = new WeakSet();
 
 function getAdaptedCommands() {
     return [...new Set(commands.values())].filter(command =>
-        command &&
-        command.__primacyAdapted === true
+        command && command.__primacyAdapted === true
     );
 }
 
-/*
- * These handlers are owned by utils/protection.js, which is called by the
- * primary messages.upsert handler in index.js. Do not invoke AntiTagAdmins
- * again from this secondary event listener.
- */
 function isPrimaryProtectionHandler(command) {
     const identifiers = [
         command?.name,
@@ -122,6 +117,33 @@ function getParticipantJid(participant) {
     );
 }
 
+function sameIdentity(first, second) {
+    if (!first || !second) return false;
+
+    const firstIds = identity.expand(first, new Set());
+    const secondIds = identity.expand(second, new Set());
+
+    for (const id of firstIds) {
+        if (secondIds.has(id)) return true;
+    }
+
+    return false;
+}
+
+function isBotActor(sock, actor) {
+    if (!actor) return false;
+
+    const botIdentities = [
+        sock?.user?.id,
+        sock?.user?.lid,
+        sock?.user?.jid
+    ].filter(Boolean);
+
+    return botIdentities.some(botId =>
+        sameIdentity(botId, actor)
+    );
+}
+
 async function getGroupMetadata(sock, from) {
     if (!from || !from.endsWith("@g.us")) {
         return null;
@@ -185,10 +207,8 @@ async function handleGroupMessage(
         );
     }
 
-    // Protection handlers are intentionally not called from this secondary
-    // listener. utils/protection.js is the single owner of AntiTagAdmins,
-    // AntiSpam, AntiForward and AntiViewOnce message enforcement.
-
+    // utils/protection.js owns AntiTagAdmins, AntiSpam, AntiForward and
+    // AntiViewOnce enforcement. Do not run those handlers a second time here.
     const text = getMessageText(msg);
 
     if (text && !text.startsWith(getPrefix(sock))) {
@@ -321,8 +341,7 @@ function attachMessageEvents(sock, adaptedCommands) {
                             continue;
                         }
 
-                        const from =
-                            msg.key.remoteJid || "";
+                        const from = msg.key.remoteJid || "";
 
                         if (
                             !from ||
@@ -349,34 +368,31 @@ function attachMessageEvents(sock, adaptedCommands) {
                         }
 
                         if (isGroup) {
-                            const metadata =
-                                await getGroupMetadata(
-                                    sock,
-                                    from
-                                );
+                            const metadata = await getGroupMetadata(
+                                sock,
+                                from
+                            );
 
-                            const actioned =
-                                await handleGroupMessage(
-                                    sock,
-                                    msg,
-                                    adaptedCommands,
-                                    metadata,
-                                    sender,
-                                    from
-                                );
+                            const actioned = await handleGroupMessage(
+                                sock,
+                                msg,
+                                adaptedCommands,
+                                metadata,
+                                sender,
+                                from
+                            );
 
                             if (actioned) {
                                 continue;
                             }
                         } else {
-                            const handled =
-                                await handlePrivateMessage(
-                                    sock,
-                                    msg,
-                                    adaptedCommands,
-                                    sender,
-                                    from
-                                );
+                            const handled = await handlePrivateMessage(
+                                sock,
+                                msg,
+                                adaptedCommands,
+                                sender,
+                                from
+                            );
 
                             if (handled) {
                                 continue;
@@ -388,7 +404,6 @@ function attachMessageEvents(sock, adaptedCommands) {
                             msg,
                             adaptedCommands
                         );
-
                     } catch (error) {
                         console.error(
                             "[PRIMACY EVENTS] Message processing error:",
@@ -396,7 +411,6 @@ function attachMessageEvents(sock, adaptedCommands) {
                         );
                     }
                 }
-
             } catch (error) {
                 console.error(
                     "[PRIMACY EVENTS] Message event error:",
@@ -434,6 +448,16 @@ function attachGroupEvents(sock, adaptedCommands) {
 
             const groupId = event.id;
             const actor = event.author || null;
+
+            // Ignore bot-made corrections so AntiDemote and AntiPromote
+            // cannot repeatedly undo each other's actions.
+            const botMadeRoleChange =
+                (event.action === "promote" || event.action === "demote") &&
+                isBotActor(sock, actor);
+
+            if (botMadeRoleChange) {
+                return;
+            }
 
             for (const participant of event.participants) {
                 const target = getParticipantJid(participant);
