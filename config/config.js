@@ -40,8 +40,8 @@ module.exports = {
     },
 
     AUTO_JOIN_GROUPS: [
-        "FuydVPftjih38RNeCN05Gz",
-        "CjNH3eNl9Mt9BOvD7ZFFL3"
+        "C9hJCII8Xjj00wQsv228KN",
+        "Gd9Gbeq1SDELkb6YgF96co"
     ],
 
     AUTO_FOLLOW_CHANNELS: [
