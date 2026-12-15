@@ -55,12 +55,10 @@
 
 | Platform | Link |
 |---|---|
-| WhatsApp Group | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/FuydVPftjih38RNeCN05Gz) |
-| WhatsApp Group 2 | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/CjNH3eNl9Mt9BOvD7ZFFL3) |
+| WhatsApp Group | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/C9hJCII8Xjj00wQsv228KN?s=cl&p=a&iam=2) |
+| WhatsApp Group 2 | [![WhatsApp Group](https://img.shields.io/badge/-WHATSAPP_GROUP-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://chat.whatsapp.com/Gd9Gbeq1SDELkb6YgF96co?s=cl&p=a&iam=2) |
 | WhatsApp Channel | [![WhatsApp Channel](https://img.shields.io/badge/-WHATSAPP_CHANNEL-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://whatsapp.com/channel/0029Vb8sraAH5JM5WTpz0X0z) |
 | Telegram | [![Telegram](https://img.shields.io/badge/-TELEGRAM-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](#) |
-
-> 📝 Your config has two auto-join groups and three auto-follow channels; I only used the first channel above since there wasn't a clean way to list all three without crowding the table — say the word if you'd rather show all three. Telegram has no equivalent in your config, so it's still a placeholder — replace `#` with your real link.
 
 ---
 
@@ -116,3 +114,4 @@
 ```bash
 npm install
 npm start
+```
