@@ -23,7 +23,7 @@ module.exports = [
             const total = extra.commands ? new Set(extra.commands.values()).size : 0;
             const caption = box("BOT STATUS", [
                 "🟢 *Status:* Online", `🤖 *Name:* ${config.BOT_NAME}`, `📦 *Version:* ${config.VERSION}`,
-                `⏱️ *Uptime:* ${formatUptime()}`, `🧠 *RAM:* ${ram.used}MB / ${ram.total}MB`, `📂 *Commands:* ${total}`
+                `⏱️ *Uptime:* ${formatUptime(sock)}`, `🧠 *RAM:* ${ram.used}MB / ${ram.total}MB`, `📂 *Commands:* ${total}`
             ]) + `\n\nType *${config.PREFIX}menu* for all commands.`;
             const img = readImage(config.MENU_IMAGE);
             let sent = false;
@@ -53,7 +53,7 @@ module.exports = [
     },
     {
         name: "uptime", aliases: ["runtime"],
-        async execute(sock, from, args, msg) { await say(sock, from, msg, `⏱️ *Uptime:* ${formatUptime()}`); }
+        async execute(sock, from, args, msg) { await say(sock, from, msg, `⏱️ *Uptime:* ${formatUptime(sock)}`); }
     },
     {
         name: "time", aliases: ["date"],
