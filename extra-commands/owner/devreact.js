@@ -1,9 +1,21 @@
 'use strict';
 
 /**
- * Developer auto-react (always on).
- * Reacts with 🔱 when +254725977353 sends a message in a group.
- * Every user's bot reacts independently, even on the same host.
+ * Developer auto-react
+ *
+ * Reacts with 🔱 only when +254725977353 (and no other number, including
+ * the other owner number) sends a message, and only in groups or channels -
+ * never in a private inbox/DM chat.
+ *
+ * It works through the "handleStatusReply" hook that utils/vendorEvents.js
+ * calls for every new incoming message, so no change to index.js is needed.
+ *
+ * Always on for every user's bot. There is no off switch.
+ *
+ * NOTE: this file has now reverted to an earlier, broader version THREE
+ * times. If that happens again, something in your deploy/sync process is
+ * overwriting it on every deploy - find and fix that before re-patching
+ * this a fourth time, or it will just keep resetting.
  */
 
 let jidHelper = null;
@@ -15,9 +27,11 @@ const REACT_NUMBER = '254725977353';
 const EMOJI = '🔱';
 const MAX_AGE_SECONDS = 120;
 const IGNORED_TYPES = new Set(['reactionMessage', 'encReactionMessage', 'protocolMessage', 'senderKeyDistributionMessage', 'pollUpdateMessage', 'editedMessage', 'keepInChatMessage', 'messageContextInfo']);
-
-// One "already reacted" list PER BOT, so bots never block each other.
+// One "already reacted" list PER BOT (keyed by the bot's own number).
+// A single shared list made the first user's bot claim the message and every
+// other user's bot on the same host skip it.
 const reactedByBot = new Map();
+
 const botKey = sock => String(sock?.user?.id || '').split('@')[0].split(':')[0].replace(/\D/g, '') || 'unknown';
 
 function getReacted(sock) {
@@ -64,11 +78,11 @@ module.exports = {
   name: 'devreact',
   aliases: ['devreaction'],
   category: 'owner',
-  description: 'Shows the developer auto-react info',
+  description: 'Shows the developer auto-react settings',
   usage: '.devreact',
   ownerOnly: true,
   async execute(sock, msg, args, extra) {
-    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *ALWAYS ON*\nEmoji: ${EMOJI}\nReacts to: +${REACT_NUMBER} only\nWhere: groups only (not inboxes)\n\n_Your bot reacts with ${EMOJI} whenever this number sends a message in a group._`);
+    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *ALWAYS ON*\nEmoji: ${EMOJI}\nReacts to: +${REACT_NUMBER} only\nWhere: groups and channels only (not inboxes)\n\n_The bot reacts with ${EMOJI} only when this number sends a message in a group or channel._`);
   },
   async handleStatusReply(sock, msg) {
     try {
@@ -95,7 +109,12 @@ module.exports = {
       reacted.add(id);
       if (reacted.size > 500) reacted.delete(reacted.values().next().value);
 
-      await sock.sendMessage(from, { react: { text: EMOJI, key: msg.key } });
+      await sock.sendMessage(from, {
+        react: {
+          text: EMOJI,
+          key: msg.key
+        }
+      });
     } catch (error) {
       console.error('[devreact]', error.message);
     }
