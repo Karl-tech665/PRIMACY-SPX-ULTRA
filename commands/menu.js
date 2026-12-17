@@ -441,7 +441,7 @@ function styleHelp(prefix, current) {
     ].join("\n");
 }
 
-function makeHeader({ prefix, mode, speed, ram, total }) {
+function makeHeader({ prefix, mode, speed, ram, total, sock }) {
     const filled = Math.min(
         10,
         Math.max(0, Math.round((Number(ram.percent) || 0) / 10))
@@ -458,7 +458,7 @@ function makeHeader({ prefix, mode, speed, ram, total }) {
         row("mode", modeLabel(mode)),
         row("platform", platformName()),
         row("speed", `${speed} ms`),
-        row("uptime", formatUptime()),
+        row("uptime", formatUptime(sock)),
         row("version", `v${config.VERSION || "2.1.0"}`),
         row("usage", `${ram.used} MB of ${ram.total} MB`),
         row("ram", `[${bar}] ${ram.percent || 0}%`),
@@ -567,7 +567,8 @@ const menuCommand = {
             mode,
             speed: await speedMs(msg),
             ram: getRAMUsage(),
-            total
+            total,
+            sock
         });
 
         const list = order
