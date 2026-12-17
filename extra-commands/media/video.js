@@ -185,7 +185,7 @@ module.exports = {
             tempDir = downloaded.tempDir;
             const filePath = downloaded.filePath;
 
-            // 1. Send the playable video.
+            // Send the playable video.
             await sock.sendMessage(chatId, {
                 video: {
                     url: filePath
@@ -197,7 +197,7 @@ module.exports = {
                 quoted: msg
             });
 
-            // 2. Send the original MP4 as a downloadable document.
+            // Send the same MP4 as a downloadable document.
             await sock.sendMessage(chatId, {
                 document: {
                     url: filePath
