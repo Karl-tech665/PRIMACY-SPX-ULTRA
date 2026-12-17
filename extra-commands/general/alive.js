@@ -1,5 +1,5 @@
 const os = require('os');
-const botStartTime = Date.now() - Math.floor(process.uptime() * 1000);
+const sessionUptime = require('../../utils/sessionUptime');
 const detectPlatform = () => {
   if (process.env.DYNO) return '☁️ Heroku';
   if (process.env.RENDER) return '⚡ Render';
@@ -41,7 +41,7 @@ module.exports = {
     const {
       reply
     } = extra;
-    const uptime = Date.now() - botStartTime;
+    const uptime = sessionUptime.getUptimeMs(sock);
     const mem = process.memoryUsage();
     const memUsed = (mem.heapUsed / 1024 / 1024).toFixed(1);
     const memTotal = (mem.heapTotal / 1024 / 1024).toFixed(1);
