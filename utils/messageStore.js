@@ -24,15 +24,26 @@ const quietLogger = {
  * fresh, so it is downloaded the moment it arrives and kept for .vv. */
 
 function findViewOnce(message) {
-    const content = message?.message;
+    let content = message?.message;
     if (!content) return null;
+
+    // Peel off the plain wrappers (messages typed on the owner's own phone
+    // arrive inside deviceSentMessage, disappearing chats inside ephemeralMessage).
+    for (let i = 0; i < 6; i++) {
+        const next =
+            content.deviceSentMessage?.message ||
+            content.ephemeralMessage?.message ||
+            content.documentWithCaptionMessage?.message ||
+            null;
+
+        if (!next) break;
+        content = next;
+    }
 
     const inner =
         content.viewOnceMessageV2?.message ||
         content.viewOnceMessageV2Extension?.message ||
         content.viewOnceMessage?.message ||
-        content.ephemeralMessage?.message?.viewOnceMessage?.message ||
-        content.ephemeralMessage?.message?.viewOnceMessageV2?.message ||
         null;
 
     for (const type of ["image", "video", "audio"]) {
@@ -120,7 +131,10 @@ function saveMessage(message) {
         delete chatMessages[ids.shift()];
     }
 
-    if (!message.key.fromMe) captureViewOnce(message);
+    // Capture EVERY view-once, including the ones the owner sends from their
+    // own phone. (It used to skip fromMe messages, which is why .vv failed on
+    // the owner's own view-once photos: nothing had been saved for them.)
+    captureViewOnce(message);
 
     return true;
 }
