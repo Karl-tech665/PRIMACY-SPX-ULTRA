@@ -9,6 +9,7 @@ const {
 const {
   loadCommands
 } = require('../../utils/commandLoader');
+const sessionUptime = require('../../utils/sessionUptime');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -60,7 +61,7 @@ module.exports = {
       const dateNow = Date.now();
 
       // ── Gather stats ──────────────────────────────────────────────────
-      const uptime = formatUptime(process.uptime() * 1000);
+      const uptime = formatUptime(sessionUptime.getUptimeMs(sock));
       const totalMem = (os.totalmem() / 1024 / 1024).toFixed(0);
       const usedMem = ((os.totalmem() - os.freemem()) / 1024 / 1024).toFixed(0);
       const memPercent = ((1 - os.freemem() / os.totalmem()) * 100).toFixed(1);
