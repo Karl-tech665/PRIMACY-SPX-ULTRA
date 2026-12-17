@@ -9,7 +9,7 @@ const {
 const {
   applyFont
 } = require('../../utils/fontConverter');
-const botStartTime = Date.now() - Math.floor(process.uptime() * 1000);
+const sessionUptime = require('../../utils/sessionUptime');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -68,7 +68,7 @@ module.exports = {
     const prefix = config.prefix || '.';
     const originalSender = msg.key?.participant || msg.key?.remoteJid;
     const dateNow = Date.now();
-    const uptime = Date.now() - botStartTime;
+    const uptime = sessionUptime.getUptimeMs(sock);
     const mem = process.memoryUsage();
     const cpus = os.cpus();
     const cpuModel = cpus[0]?.model?.trim() || 'Unknown';
