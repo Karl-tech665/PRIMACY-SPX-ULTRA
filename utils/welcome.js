@@ -122,7 +122,7 @@ function buildWelcomeMessage(phone, commands) {
         `🔑 *Command Prefix:* ${config.PREFIX}`,
         `📦 *Available Commands:* ${totalCommands}`,
         `🧠 *RAM Usage:* ${ram.used} MB / ${ram.total} MB`,
-        `⏱️ *Uptime:* ${formatUptime()}`,
+        `⏱️ *Uptime:* ${formatUptime(phone)}`,
         "",
         "╭─────〔 ❄️ QUICK START ❄️ 〕",
         "│",
