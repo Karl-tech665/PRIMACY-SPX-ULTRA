@@ -3,6 +3,7 @@
  */
 
 const os = require('os');
+const sessionUptime = require('../../utils/sessionUptime');
 /**
  * Detect the platform where the bot is running
  * @returns {string} Platform name with emoji
@@ -64,8 +65,8 @@ module.exports = {
   usage: '.uptime',
   async execute(sock, msg, args, extra) {
     try {
-      // Get process uptime in seconds
-      const uptimeSeconds = process.uptime();
+      // This user's own session uptime in seconds (not the host's)
+      const uptimeSeconds = sessionUptime.getUptimeMs(sock) / 1000;
       const uptime = formatUptime(uptimeSeconds);
       const platform = detectPlatform();
 
