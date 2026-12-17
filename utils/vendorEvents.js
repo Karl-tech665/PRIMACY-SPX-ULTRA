@@ -1,4 +1,3 @@
-
 "use strict";
 
 const { commands } = require("./commandLoader");
@@ -6,6 +5,7 @@ const settingsStore = require("./settingsStore");
 const messageStore = require("./messageStore");
 const identity = require("./identity");
 const { applyStyle } = require("./style");
+const sessionUptime = require("./sessionUptime");
 
 const attachedSockets = new WeakSet();
 
@@ -510,6 +510,9 @@ function attachVendorEvents(sock) {
     }
 
     applyStyle(sock);
+
+    // Per-user uptime: remember when THIS user's session connected.
+    sessionUptime.track(sock);
 
     const adaptedCommands = getAdaptedCommands();
 
