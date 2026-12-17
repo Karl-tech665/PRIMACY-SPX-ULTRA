@@ -1,7 +1,10 @@
 const fs = require("fs");
+const sessionUptime = require("./sessionUptime");
 
-function formatUptime() {
-    const u = process.uptime();
+// target = the user's sock (or phone number) -> that user's own uptime.
+// No target -> falls back to the host process uptime.
+function formatUptime(target) {
+    const u = target ? sessionUptime.getUptimeMs(target) / 1000 : process.uptime();
     const d = Math.floor(u / 86400);
     const h = Math.floor((u % 86400) / 3600);
     const m = Math.floor((u % 3600) / 60);
