@@ -16,6 +16,9 @@
  *      was cached the moment the view-once first arrived (viewOnceCache /
  *      messageStore), the same safety net this command already had.
  *
+ * The owner's own view-once photos are saved too (utils/messageStore.js now
+ * captures fromMe messages), so .vv works on those as well.
+ *
  * Owner only.
  */
 
@@ -54,6 +57,7 @@ const EXT_BY_TYPE = { image: "jpg", video: "mp4", audio: "mp4" };
 const STREAM_TYPE_BY_TYPE = { image: "image", video: "video", audio: "audio" };
 
 const WRAPPER_KEYS = [
+    "deviceSentMessage",
     "ephemeralMessage",
     "viewOnceMessage",
     "viewOnceMessageV2",
@@ -164,6 +168,26 @@ async function downloadFromBuffer(sock, message) {
     });
 }
 
+async function streamNodeToBuffer(info) {
+    const stream = await downloadContentFromMessage(
+        info.node,
+        STREAM_TYPE_BY_TYPE[info.type]
+    );
+
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+
+    return Buffer.concat(chunks);
+}
+
+const hasMediaKeys = node =>
+    Boolean(node?.mediaKey) && Boolean(node?.url || node?.directPath);
+
+const NOT_SAVED_MESSAGE =
+    "WhatsApp strips the media from replies to view-once messages, and the bot " +
+    "did not save this one when it arrived (it must be online when the " +
+    "view-once is sent). Send a new view-once and reply to it with the command again.";
+
 async function getMediaBuffer(sock, msg, context, quotedInfo) {
     const stanzaId = context.stanzaId;
     const cached = viewOnceCache.get(stanzaId);
@@ -174,25 +198,46 @@ async function getMediaBuffer(sock, msg, context, quotedInfo) {
     }
 
     const chatId = context.remoteJid || msg.key.remoteJid;
-    const original = store.messages[chatId]?.[stanzaId];
+    const original =
+        store.messages[chatId]?.[stanzaId] ||
+        store.messages[msg.key.remoteJid]?.[stanzaId];
 
     if (original?.message) {
+        const info = extractViewOnceMedia(original.message) || quotedInfo;
+
+        // 1) Baileys' own downloader on the stored original
         try {
             const buffer = await downloadFromBuffer(sock, original);
 
-            if (buffer?.length) {
-                const info = extractViewOnceMedia(original.message) || quotedInfo;
-                if (info) {
-                    console.log(`[VV] id=${stanzaId} using the stored original.`);
-                    return { buffer, type: info.type, node: info.node };
-                }
+            if (buffer?.length && info) {
+                console.log(`[VV] id=${stanzaId} using the stored original.`);
+                return { buffer, type: info.type, node: info.node };
             }
         } catch (error) {
-            console.log(`[VV] id=${stanzaId} stored original failed:`, error.message);
+            console.log(`[VV] id=${stanzaId} stored original (buffer) failed:`, error.message);
+        }
+
+        // 2) stream the stored media node directly
+        if (info && hasMediaKeys(info.node)) {
+            try {
+                const buffer = await streamNodeToBuffer(info);
+
+                if (buffer?.length) {
+                    console.log(`[VV] id=${stanzaId} streamed from the stored original.`);
+                    return { buffer, type: info.type, node: info.node };
+                }
+            } catch (error) {
+                console.log(`[VV] id=${stanzaId} stored original (stream) failed:`, error.message);
+            }
         }
     }
 
     if (!quotedInfo) return null;
+
+    // 3) last chance: the quoted copy. It only works when WhatsApp left the keys in it.
+    if (!hasMediaKeys(quotedInfo.node)) {
+        throw new Error(NOT_SAVED_MESSAGE);
+    }
 
     const quotedMessage = {
         key: {
@@ -401,7 +446,7 @@ module.exports = {
             const media = await getMediaBuffer(sock, msg, context, quotedInfo);
 
             if (!media?.buffer?.length) {
-                throw new Error("WhatsApp gave back an empty file. This view-once may have arrived before the bot saved it. Ask for a new one.");
+                throw new Error(NOT_SAVED_MESSAGE);
             }
 
             const sizeMB = media.buffer.length / (1024 * 1024);
