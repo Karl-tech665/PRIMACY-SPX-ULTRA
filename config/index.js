@@ -1,3 +1,4 @@
+
 "use strict";
 
 const baseConfig = require("./config");
@@ -13,7 +14,7 @@ const config = {
     // raw env var here, so there is exactly one place that understands the
     // comma-separated OWNER_NUMBER format.
     ownerNumber: baseConfig.OWNER_NUMBER,
-    version: baseConfig.VERSION || "2.1.0",
+    version: baseConfig.VERSION || "2.1.1",
 
     timezone: process.env.TIMEZONE || "UTC",
     sessionName: process.env.SESSION_NAME || "PRIMACY-SPX-ULTRA",
