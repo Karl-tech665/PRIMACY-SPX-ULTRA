@@ -10,6 +10,7 @@ const path = require("path");
 const axios = require("axios");
 
 const config = require("../config/config");
+const APP_PACKAGE = require("../package.json");
 const { isOwner } = require("../utils/auth");
 
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
@@ -247,7 +248,8 @@ const updateCommand = {
     category: "tools",
 
     async execute(sock, from, args, msg) {
-        const installed = String(config.VERSION || "Unknown");
+        // Read the actual installed application version from package.json.
+        const installed = String(APP_PACKAGE.version || "Unknown");
         const header = "╭━━〔 🔄 *UPDATE* 〕━━⬣";
 
         await say(sock, from, msg, [
@@ -275,7 +277,6 @@ const updateCommand = {
             }
 
             const latest = String(remote.version);
-
             const comparison = compareVersions(latest, installed);
 
             let result;
