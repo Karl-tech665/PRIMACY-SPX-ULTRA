@@ -1,3 +1,4 @@
+
 'use strict';
 
 /**
@@ -331,5 +332,210 @@ function ytVideoFile(video, quality = '720') {
 
 // ── Spotify (search through Dave, audio through YouTube) ─────────────────────
 
-function normTrack(t) {
-  const nameOf = v => (v && typeof v === 'object' ? v.name || v.title
+function normTrack(track) {
+  const artistValue = track?.artist || track?.artists || track?.author?.name || track?.author || track?.user?.name || track?.user?.username || '';
+  const artist = Array.isArray(artistValue)
+    ? artistValue.map(v => typeof v === 'string' ? v : v?.name).filter(Boolean).join(', ')
+    : (typeof artistValue === 'object' ? artistValue.name || artistValue.username || '' : String(artistValue));
+
+  const durationValue = track?.duration_ms ?? track?.duration ?? track?.length ?? track?.durationMs;
+  return {
+    title: String(track?.title || track?.name || track?.track_name || 'Unknown title'),
+    artist: artist || 'Unknown artist',
+    album: String(track?.album?.name || track?.album || track?.album_name || ''),
+    duration: fmtDuration(durationValue),
+    duration_ms: durationValue,
+    url: String(track?.url || track?.external_url || track?.spotify_url || track?.link || ''),
+    image: String(track?.image || track?.thumbnail || track?.cover || track?.album?.images?.[0]?.url || '')
+  };
+}
+
+async function searchSpotify(query, limit = 5) {
+  const q = String(query || '').trim();
+  if (!q) throw new Error('Please provide a Spotify search query.');
+
+  const data = unwrap(await getJson('/search/spotify', { q, limit }, 60000));
+  const list = asList(data)
+    .filter(item => item && typeof item === 'object')
+    .map(normTrack)
+    .filter(track => track.title && track.title !== 'Unknown title');
+
+  if (!list.length) {
+    if (data && typeof data === 'object' && (data.title || data.name)) {
+      return [normTrack(data)].slice(0, Math.max(1, Number(limit) || 5));
+    }
+    throw new Error('No Spotify tracks were found.');
+  }
+
+  return list.slice(0, Math.max(1, Number(limit) || 5));
+}
+
+// ── WhatsApp helpers ─────────────────────────────────────────────────────────
+
+async function react(sock, msg, emoji) {
+  const key = msg?.key;
+  if (!sock || !key) return;
+  try {
+    await sock.sendMessage(key.remoteJid, {
+      react: { text: String(emoji || ''), key }
+    });
+  } catch (error) {
+    console.error('[dave] reaction failed:', error.message);
+  }
+}
+
+function unwrapMessage(message) {
+  let current = message;
+  for (let i = 0; i < 5 && current && typeof current === 'object'; i++) {
+    if (current.ephemeralMessage?.message) current = current.ephemeralMessage.message;
+    else if (current.viewOnceMessage?.message) current = current.viewOnceMessage.message;
+    else if (current.viewOnceMessageV2?.message) current = current.viewOnceMessageV2.message;
+    else if (current.documentWithCaptionMessage?.message) current = current.documentWithCaptionMessage.message;
+    else break;
+  }
+  return current || {};
+}
+
+function messageText(message) {
+  const m = unwrapMessage(message);
+  return String(
+    m.conversation ||
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.videoMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.buttonsResponseMessage?.selectedDisplayText ||
+    m.listResponseMessage?.title ||
+    ''
+  ).trim();
+}
+
+function quotedText(msg) {
+  const context = msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.imageMessage?.contextInfo ||
+    msg?.message?.videoMessage?.contextInfo ||
+    msg?.message?.documentMessage?.contextInfo || {};
+  return messageText(context.quotedMessage || {}).trim();
+}
+
+function getButtonId(message) {
+  const m = unwrapMessage(message);
+  const direct = m.buttonsResponseMessage?.selectedButtonId ||
+    m.templateButtonReplyMessage?.selectedId ||
+    m.listResponseMessage?.singleSelectReply?.selectedRowId;
+  if (direct) return String(direct);
+
+  const native = m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+  if (native) {
+    try {
+      const parsed = JSON.parse(native);
+      return String(parsed.id || parsed.row_id || parsed.button_id || parsed.selected_id || '');
+    } catch (_) {
+      return '';
+    }
+  }
+  return '';
+}
+
+/**
+ * Listen for a button response matching a chat, sender and command token.
+ * The callback receives (message, selectedButtonId).
+ * Returns a cleanup function for callers that want to unregister the listener.
+ */
+function onButton(sock, { from, sender, token }, callback) {
+  if (!sock?.ev?.on || typeof callback !== 'function') return () => {};
+
+  const handler = async event => {
+    for (const messageData of event?.messages || []) {
+      if (!messageData?.message) continue;
+      if (messageData.key?.remoteJid !== from) continue;
+
+      const responseSender = messageData.key?.participant || messageData.key?.remoteJid;
+      if (sender && responseSender !== sender) continue;
+
+      const id = getButtonId(messageData.message);
+      if (!id || (token && !id.includes(token))) continue;
+
+      try {
+        await callback(messageData, id);
+      } catch (error) {
+        console.error('[dave] button callback failed:', error);
+      }
+    }
+  };
+
+  sock.ev.on('messages.upsert', handler);
+  return () => {
+    try { sock.ev.off('messages.upsert', handler); } catch (_) {}
+  };
+}
+
+async function sendFile(sock, chatId, file, { caption = '', quoted = null, fileName } = {}) {
+  if (!file?.filePath) throw new Error('A downloaded file is required.');
+
+  const ext = String(file.ext || path.extname(file.filePath).slice(1) || '').toLowerCase();
+  const name = fileName || `download.${ext || 'bin'}`;
+  const options = quoted ? { quoted } : undefined;
+
+  if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
+    return sock.sendMessage(chatId, {
+      image: { url: file.filePath },
+      caption
+    }, options);
+  }
+
+  if (['mp4', 'mov', 'webm', 'mkv', 'm4v'].includes(ext)) {
+    return sock.sendMessage(chatId, {
+      video: { url: file.filePath },
+      mimetype: ext === 'mov' ? 'video/quicktime' : 'video/mp4',
+      fileName: name,
+      caption
+    }, options);
+  }
+
+  if (['mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav'].includes(ext)) {
+    return sock.sendMessage(chatId, {
+      audio: { url: file.filePath },
+      mimetype: audioMime(ext),
+      ptt: false
+    }, options);
+  }
+
+  return sock.sendMessage(chatId, {
+    document: { url: file.filePath },
+    mimetype: file.contentType || 'application/octet-stream',
+    fileName: name,
+    caption
+  }, options);
+}
+
+module.exports = {
+  DEFAULT_BASE,
+  BASE,
+  AUDIO_KEYS,
+  VIDEO_KEYS,
+  BAD_KEY,
+  buildUrl,
+  getJson,
+  unwrap,
+  toText,
+  pick,
+  findUrl,
+  collectEntries,
+  mediaType,
+  asList,
+  safeName,
+  audioMime,
+  fmtDuration,
+  downloadToFile,
+  fetchFirst,
+  resolveYt,
+  ytAudioFile,
+  ytVideoFile,
+  normTrack,
+  searchSpotify,
+  react,
+  quotedText,
+  onButton,
+  sendFile
+};
