@@ -1,172 +1,87 @@
-// commands/tiktok.js
+// commands/tiktok.js — TikTok downloader with Video / Audio buttons (Dave Tech APIs)
 
-const axios = require('axios');
-const {
-  sendButtons
-} = require('gifted-btns');
+const { sendButtons } = require('gifted-btns');
 const config = require('../../config');
+const dave = require('../../utils/dave');
+
 const processedMessages = new Set();
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function extractButtonResponseId(msg) {
-  return msg.message?.buttonsResponseMessage?.selectedButtonId || msg.message?.templateButtonReplyMessage?.selectedId || msg.message?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson || null;
-}
-function getResponseSender(msg) {
-  return msg.key?.participant || msg.key?.remoteJid;
-}
-function getTikTokButtons(videoId, dateNow, tiktokUrl) {
-  const prefix = config.prefix || '.';
-  return [{
-    id: `${prefix}ttvideo_${videoId}_${dateNow}`,
-    text: '🎬 Video (No Watermark)'
-  }, {
-    name: 'cta_url',
-    buttonParamsJson: JSON.stringify({
-      display_text: '🔗 Open on TikTok',
-      url: tiktokUrl
-    })
-  }];
-}
 const tiktokPattern = /https?:\/\/(?:(?:www|vm|vt|m)\.)?tiktok\.com\/\S+/i;
-
-// ── Module ────────────────────────────────────────────────────────────────────
 
 module.exports = {
   name: 'tiktok2',
   aliases: ['tt2', 'ttdl2', 'tiktokdl2'],
   category: 'media',
-  description: 'Download TikTok videos without watermark',
-  usage: '.tiktok <TikTok URL>',
+  description: 'Download TikTok videos without watermark (or just the audio)',
+  usage: '.tiktok2 <TikTok URL>',
   async execute(sock, msg, args, extra) {
     const from = extra.from;
+    const prefix = config.prefix || '.';
     try {
       if (processedMessages.has(msg.key.id)) return;
       processedMessages.add(msg.key.id);
       setTimeout(() => processedMessages.delete(msg.key.id), 5 * 60 * 1000);
-      const url = args.join(' ').trim();
+
+      const url = args.join(' ').trim() || dave.quotedText(msg).match(tiktokPattern)?.[0] || '';
       if (!url) {
-        return await sock.sendMessage(from, {
-          text: `❌ Please provide a TikTok URL.\n\nUsage: \`${config.prefix || '.'}tiktok <URL>\``
-        }, {
-          quoted: msg
-        });
+        return await sock.sendMessage(from, { text: `❌ Please provide a TikTok URL.\n\nUsage: \`${prefix}tiktok2 <URL>\`` }, { quoted: msg });
       }
       if (!tiktokPattern.test(url)) {
-        return await sock.sendMessage(from, {
-          text: '❌ Invalid TikTok URL. Please send a valid TikTok video link.'
-        }, {
-          quoted: msg
-        });
+        return await sock.sendMessage(from, { text: '❌ Invalid TikTok URL. Please send a valid TikTok video link.' }, { quoted: msg });
       }
-      await sock.sendMessage(from, {
-        react: {
-          text: '⏳',
-          key: msg.key
-        }
-      });
-      const apiResponse = await axios.get('https://www.tikwm.com/api/', {
-        params: {
-          url,
-          hd: 1
-        },
-        timeout: 15000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0'
-        }
-      });
-      const {
-        code,
-        msg: apiMsg,
-        data
-      } = apiResponse.data;
-      if (code !== 0 || !data) {
-        console.error('[tiktok] API error:', apiMsg);
-        return await sock.sendMessage(from, {
-          text: `❌ Failed to fetch video: ${apiMsg || 'Unknown error'}. Try again later.`
-        }, {
-          quoted: msg
-        });
-      }
+
+      await dave.react(sock, msg, '⏳');
+      const data = dave.unwrap(await dave.getJson('/downloader/tiktok', { url }, 60000));
+      const videoUrl = dave.findUrl(data, dave.VIDEO_KEYS);
+      if (!videoUrl) throw new Error('No download URL found in the API response.');
+
+      const author = dave.pick(data, ['unique_id', 'username', 'author', 'nickname']) || 'unknown';
+      const title = String(dave.pick(data, ['title', 'desc', 'description', 'caption']) || 'N/A').substring(0, 80);
+      const stats = ['duration', 'digg_count', 'likes', 'comment_count', 'comments', 'share_count', 'shares'];
+      const stat = (...keys) => {
+        const v = dave.pick(data, keys.filter(k => stats.includes(k)));
+        return v === undefined ? 'N/A' : Number(v).toLocaleString();
+      };
+
       const dateNow = Date.now();
-      const videoId = data.id || dateNow.toString();
-      const originalSender = msg.key?.participant || msg.key?.remoteJid;
+      const sender = msg.key.participant || msg.key.remoteJid;
       await sendButtons(sock, from, {
         title: '📥 TIKTOK DOWNLOADER',
-        text: `⿻ *Author:* @${data.author?.unique_id || 'unknown'}\n` + `⿻ *Caption:* ${(data.title || 'N/A').substring(0, 80)}\n` + `⿻ *Duration:* ${data.duration ?? 'N/A'}s\n` + `⿻ *Likes:* ${(data.digg_count ?? 0).toLocaleString()}\n` + `⿻ *Comments:* ${(data.comment_count ?? 0).toLocaleString()}\n` + `⿻ *Shares:* ${(data.share_count ?? 0).toLocaleString()}\n\n` + `*Select download format:*`,
+        text: `⿻ *Author:* @${author}\n⿻ *Caption:* ${title}\n⿻ *Duration:* ${dave.pick(data, ['duration']) ?? 'N/A'}s\n⿻ *Likes:* ${stat('digg_count', 'likes')}\n⿻ *Comments:* ${stat('comment_count', 'comments')}\n⿻ *Shares:* ${stat('share_count', 'shares')}\n\n*Select download format:*`,
         footer: `Made by ${config.botName}`,
-        buttons: getTikTokButtons(videoId, dateNow, url)
-      }, {
-        quoted: msg
-      });
-      await sock.sendMessage(from, {
-        react: {
-          text: '✅',
-          key: msg.key
-        }
-      });
+        buttons: [
+          { id: `${prefix}ttvideo_${dateNow}`, text: '🎬 Video (No Watermark)' },
+          { id: `${prefix}ttaudio_${dateNow}`, text: '🎵 Audio (MP3)' },
+          { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '🔗 Open on TikTok', url }) }
+        ]
+      }, { quoted: msg });
+      await dave.react(sock, msg, '✅');
 
-      // cta_url button opens TikTok natively — no listener needed for it.
-      // Listener only handles the Video download button.
-      const handleResponse = async event => {
-        const messageData = event.messages[0];
-        if (!messageData?.message) return;
-        const selectedButtonId = extractButtonResponseId(messageData);
-        if (!selectedButtonId) return;
-        if (!selectedButtonId.includes(`_${dateNow}`)) return;
-        if (messageData.key?.remoteJid !== from) return;
-        const responseSender = getResponseSender(messageData);
-        if (from.endsWith('@g.us') && responseSender !== originalSender) return;
-        sock.ev.off('messages.upsert', handleResponse);
-        await sock.sendMessage(from, {
-          react: {
-            text: '⬇️',
-            key: msg.key
-          }
-        });
+      dave.onButton(sock, { from, sender, token: `_${dateNow}` }, async (m, id) => {
+        await dave.react(sock, msg, '⬇️');
+        let file;
         try {
-          const videoUrl = data.hdplay || data.play || data.wmplay;
-          if (!videoUrl) throw new Error('No download URL found in API response.');
-          await sock.sendMessage(from, {
-            video: {
-              url: videoUrl
-            },
-            mimetype: 'video/mp4'
-          }, {
-            quoted: messageData
-          });
-          await sock.sendMessage(from, {
-            react: {
-              text: '✅',
-              key: msg.key
-            }
-          });
+          if (id.includes('ttaudio_')) {
+            const a = dave.unwrap(await dave.getJson('/downloader/tiktokaudio', { url }, 60000));
+            const audioUrl = dave.findUrl(a, dave.AUDIO_KEYS);
+            if (!audioUrl) throw new Error('No audio URL found in the API response.');
+            file = await dave.downloadToFile(audioUrl, { ext: 'mp3' });
+            await sock.sendMessage(from, { audio: { url: file.filePath }, mimetype: dave.audioMime(file.ext), ptt: false }, { quoted: m });
+          } else {
+            file = await dave.downloadToFile(videoUrl, { ext: 'mp4' });
+            await sock.sendMessage(from, { video: { url: file.filePath }, mimetype: 'video/mp4' }, { quoted: m });
+          }
+          await dave.react(sock, msg, '✅');
         } catch (err) {
-          console.error('[tiktok] download error:', err.message);
-          await sock.sendMessage(from, {
-            react: {
-              text: '❌',
-              key: msg.key
-            }
-          });
-          await sock.sendMessage(from, {
-            text: `🚫 Error: ${err.message}\n\n_Try again later._`
-          }, {
-            quoted: messageData
-          });
+          console.error('[tiktok2] download error:', err.message);
+          await dave.react(sock, msg, '❌');
+          await sock.sendMessage(from, { text: `🚫 Error: ${err.message}\n\n_Try again later._` }, { quoted: m });
+        } finally {
+          if (file) await file.cleanup();
         }
-      };
-      sock.ev.on('messages.upsert', handleResponse);
-
-      // Auto cleanup after 5 minutes
-      setTimeout(() => sock.ev.off('messages.upsert', handleResponse), 5 * 60 * 1000);
-    } catch (error) {
-      console.error('[tiktok] command error:', error.message || error);
-      await sock.sendMessage(from, {
-        text: '❌ An unexpected error occurred. Please try again.'
-      }, {
-        quoted: msg
       });
+    } catch (error) {
+      console.error('[tiktok2] command error:', error.message || error);
+      await sock.sendMessage(from, { text: `❌ ${error.message || 'An unexpected error occurred. Please try again.'}` }, { quoted: msg });
     }
   }
 };
