@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 
 const config = require("../config/config");
+const APP_PACKAGE = require("../package.json");
 const settingsStore = require("../utils/settingsStore");
 const { isOwner } = require("../utils/auth");
 const { sendMenuWithButtons, attachMenuButtons, verifiedQuote } = require("../utils/menuButtons");
@@ -435,7 +436,7 @@ function makeHeader({ prefix, mode, speed, ram, total, sock }) {
         row("platform", platformName()),
         row("speed", `${speed} ms`),
         row("uptime", formatUptime(sock)),
-        row("version", `v${config.VERSION || "2.1.1"}`),
+        row("version", `v${APP_PACKAGE.version || "Unknown"}`),
         row("usage", `${ram.used} MB of ${ram.total} MB`),
         row("ram", `[${bar}] ${ram.percent || 0}%`),
         row("commands", total),
