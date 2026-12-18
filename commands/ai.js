@@ -1,8 +1,7 @@
 const config = require("../config/config");
 const { ask, generateImage } = require("../utils/ai");
 const { textFrom, clip } = require("../utils/helpers");
-
-const memory = new Map(); // chat id -> recent conversation for .prime
+const brain = require("../utils/primeBrain");
 
 async function think(sock, from) { try { await sock.sendPresenceUpdate("composing", from); } catch (e) {} }
 
@@ -21,6 +20,9 @@ function simple(name, aliases, icon, instruction, usage) {
     };
 }
 
+// Same key the chatbot uses, so .prime and the auto-reply share one memory per person.
+const memKey = (from, extra = {}) => String(from).endsWith("@g.us") ? `${from}:${extra.sender || ""}` : from;
+
 module.exports = [
     {
         name: "ai", aliases: ["gpt", "gemini", "chatgpt", "ask"],
@@ -37,33 +39,25 @@ module.exports = [
 
     {
         name: "prime", aliases: ["void"],
+        category: "ai",
+        description: "Prime, the built-in AI. Knows every command of this bot and can also chat, write, code and answer anything",
         async execute(sock, from, args, msg, extra = {}) {
             const q = textFrom(args, msg);
-            if (!q) return sock.sendMessage(from, { text: `🐞 *Prime* here! I remember our conversation in this chat.\nAsk me anything, for example:\n${config.PREFIX}prime what can you do?\n${config.PREFIX}prime write a short poem about Nairobi\n\nUse ${config.PREFIX}clearchat to make me forget.` }, { quoted: msg });
-
-            const names = [...new Set((extra.commands ? [...extra.commands.values()] : []).map(c => c.name))].sort();
-            const system =
-                `You are Prime 🐞, the friendly built-in assistant of the WhatsApp bot "${config.BOT_NAME}" (version ${config.VERSION}).\n` +
-                `The command prefix is "${config.PREFIX}". The bot owner is ${config.OWNER_NAME}. The user can type ${config.PREFIX}menu to see all commands.\n` +
-                `The bot currently has these commands: ${names.join(", ")}.\n` +
-                `Answer questions about the bot using only that list. For everything else, answer like a smart, helpful friend. Keep replies short and WhatsApp-friendly; use *bold* sparingly and never use markdown headings.`;
-
-            const history = memory.get(from) || [];
+            if (!q) return sock.sendMessage(from, { text: `🔱 *Prime* here! I'm the AI built into this bot. I know its commands and I can also chat, write, code and answer anything.\nTry:\n${config.PREFIX}prime what can you do?\n${config.PREFIX}prime how do I change the bot mode?\n${config.PREFIX}prime write a short poem about Nairobi\n\nUse ${config.PREFIX}clearchat to make me forget.` }, { quoted: msg });
             await think(sock, from);
             try {
-                const r = await ask(q, { system, history });
-                history.push({ role: "user", text: q }, { role: "model", text: r.text });
-                memory.set(from, history.slice(-12));
-                if (memory.size > 200) memory.delete(memory.keys().next().value);
-                await sock.sendMessage(from, { text: `🐞 ${clip(r.text)}` }, { quoted: msg });
+                const text = await brain.reply(memKey(from, extra), q);
+                await sock.sendMessage(from, { text: `🔱 ${clip(text)}` }, { quoted: msg });
             } catch (e) { await sock.sendMessage(from, { text: `❌ ${e.message}` }, { quoted: msg }); }
         }
     },
 
     {
         name: "clearchat", aliases: ["resetai", "forget"],
-        async execute(sock, from, args, msg) {
-            memory.delete(from);
+        category: "ai",
+        description: "Make Prime forget the conversation in this chat",
+        async execute(sock, from, args, msg, extra = {}) {
+            brain.forget(memKey(from, extra));
             await sock.sendMessage(from, { text: "🧹 Done. Prime has forgotten this conversation." }, { quoted: msg });
         }
     },
