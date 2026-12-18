@@ -4,9 +4,8 @@
  * Dave Tech APIs — shared helper
  * Every AI and download command uses this file, so the API address lives in ONE place.
  *
- * Set your API address either:
- *   1) in your environment / .env:  DAVE_API_URL=https://your-dave-api-domain.com
- *   2) or by editing DEFAULT_BASE below
+ * The API address is set in DEFAULT_BASE below. (You can still override it
+ * with a DAVE_API_URL environment variable if you ever need to.)
  */
 
 const axios = require('axios');
@@ -16,7 +15,7 @@ const path = require('path');
 const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
-const DEFAULT_BASE = 'PUT_YOUR_DAVE_API_URL_HERE';
+const DEFAULT_BASE = 'https://obitotechapis.devs.surf';
 const BASE = String(process.env.DAVE_API_URL || DEFAULT_BASE).trim().replace(/\/+$/, '');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -333,80 +332,4 @@ function ytVideoFile(video, quality = '720') {
 // ── Spotify (search through Dave, audio through YouTube) ─────────────────────
 
 function normTrack(t) {
-  const nameOf = v => (v && typeof v === 'object' ? v.name || v.title || '' : v || '');
-  let artist = t.artist ?? t.artist_name ?? t.artists ?? '';
-  if (Array.isArray(artist)) artist = artist.map(nameOf).filter(Boolean).join(', ');
-  else artist = nameOf(artist);
-  return {
-    title: String(t.title || t.name || t.track || 'Unknown title'),
-    artist: String(artist || 'Unknown artist'),
-    album: String(nameOf(t.album) || ''),
-    duration: fmtDuration(t.duration ?? t.duration_ms ?? t.length),
-    url: t.url || t.link || t.spotify_url || t.external_urls?.spotify || '',
-    release_date: t.release_date || t.releaseDate || t.album?.release_date || '',
-    popularity: t.popularity
-  };
-}
-
-async function searchSpotify(query, limit = 5) {
-  const data = await getJson('/search/spotify', { q: query, limit }, 30000);
-  const list = asList(unwrap(data)).filter(x => x && typeof x === 'object').slice(0, limit).map(normTrack);
-  if (!list.length) throw new Error('No results found');
-  return list;
-}
-
-// ── WhatsApp helpers ──────────────────────────────────────────────────────────
-
-/** Send a downloaded file as video / image / audio / document depending on its type. */
-function sendFile(sock, jid, file, { caption, quoted, fileName } = {}) {
-  const src = { url: file.filePath };
-  const opts = quoted ? { quoted } : {};
-  const ct = file.contentType || '';
-  if (ct.startsWith('video/') || ['mp4', 'mov', 'webm'].includes(file.ext)) return sock.sendMessage(jid, { video: src, mimetype: 'video/mp4', caption }, opts);
-  if (ct.startsWith('image/') || ['jpg', 'png', 'webp', 'gif'].includes(file.ext)) return sock.sendMessage(jid, { image: src, caption }, opts);
-  if (ct.startsWith('audio/') || ['mp3', 'm4a', 'ogg', 'wav', 'aac'].includes(file.ext)) return sock.sendMessage(jid, { audio: src, mimetype: audioMime(file.ext), ptt: false }, opts);
-  return sock.sendMessage(jid, { document: src, mimetype: ct || 'application/octet-stream', fileName: fileName || `file.${file.ext}`, caption }, opts);
-}
-
-const react = (sock, msg, emoji) => sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } }).catch(() => {});
-
-function quotedText(msg) {
-  const q = msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-  return q?.conversation || q?.extendedTextMessage?.text || q?.imageMessage?.caption || q?.videoMessage?.caption || '';
-}
-
-function extractButtonId(m) {
-  const msg = m?.message;
-  const direct = msg?.buttonsResponseMessage?.selectedButtonId || msg?.templateButtonReplyMessage?.selectedId;
-  if (direct) return direct;
-  const p = msg?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
-  if (!p) return null;
-  try { return JSON.parse(p).id || p; } catch (_) { return p; }
-}
-
-/**
- * Listen for a tapped button whose id contains `token`.
- * Only the person who ran the command can tap it in groups. Listener is removed after `ttl` ms.
- */
-function onButton(sock, { from, sender, token, ttl = 30 * 60 * 1000 }, handler) {
-  const listener = async ev => {
-    const m = ev.messages?.[0];
-    if (!m?.message) return;
-    const id = extractButtonId(m);
-    if (!id || !String(id).includes(token)) return;
-    if (m.key?.remoteJid !== from) return;
-    const who = m.key?.participant || m.key?.remoteJid;
-    if (from.endsWith('@g.us') && who !== sender) return;
-    try { await handler(m, String(id)); } catch (e) { console.error('[button]', e.message); }
-  };
-  sock.ev.on('messages.upsert', listener);
-  const timer = setTimeout(() => sock.ev.off('messages.upsert', listener), ttl);
-  if (timer.unref) timer.unref();
-  return () => { clearTimeout(timer); sock.ev.off('messages.upsert', listener); };
-}
-
-module.exports = {
-  BASE, buildUrl, getJson, unwrap, toText, pick, findUrl, collectEntries, mediaType, asList,
-  AUDIO_KEYS, VIDEO_KEYS, safeName, audioMime, fmtDuration, downloadToFile, fetchFirst,
-  ytId, resolveYt, ytAudioFile, ytVideoFile, normTrack, searchSpotify, sendFile, react, quotedText, extractButtonId, onButton
-};
+  const nameOf = v => (v && typeof v === 'object' ? v.name || v.title
