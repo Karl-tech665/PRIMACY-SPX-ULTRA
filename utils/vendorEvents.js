@@ -288,12 +288,12 @@ async function handleAutomaticReplies(
     if (
         !from ||
         from === "status@broadcast" ||
-        from.endsWith("@newsletter") ||
-        from.endsWith("@g.us")
+        from.endsWith("@newsletter")
     ) {
         return;
     }
 
+    const isGroup = from.endsWith("@g.us");
     const text = getMessageText(msg);
 
     if (!text || text.startsWith(getPrefix(sock))) {
@@ -311,7 +311,7 @@ async function handleAutomaticReplies(
             {
                 from,
                 sender,
-                isGroup: false
+                isGroup
             }
         );
     }
