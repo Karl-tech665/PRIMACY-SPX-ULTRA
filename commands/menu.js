@@ -1,3 +1,4 @@
+
 "use strict";
 
 const fs = require("fs");
@@ -17,16 +18,11 @@ const {
 
 const FOOTER = "> Powered by ⚜️PRIME⚜️";
 
-// Invisible padding that makes WhatsApp fold the command list under "Read more".
-// If the fold appears too early or too late on your phone, set MENU_PAD on Render
-// to a bigger or smaller number (default 1400).
 const READ_MORE = "\u200B".repeat(Number(process.env.MENU_PAD) || 1400);
 
 const DEFAULT_STYLE = "1";
 const VALID_STYLES = ["1", "2", "3", "4"];
 
-// Plain letters on purpose: fancy symbols make that line taller and leave gaps.
-// Change the name here, or set OWNER_DISPLAY_NAME in your Heroku config vars.
 const DISPLAY_OWNER = process.env.OWNER_DISPLAY_NAME || "Prime";
 
 const HIDDEN = new Set([
@@ -37,7 +33,6 @@ const HIDDEN = new Set([
     "shota"
 ]);
 
-// SPX (proxy, baileys, bancheck) comes first, then the original categories.
 const SECTIONS = [
     ["SPX", "🐙", "🐙SPX🐙"],
     ["MAIN", "🏠", "MAIN"],
@@ -106,18 +101,13 @@ const EXTRA_DIR_SECTION = {
 };
 
 const NAME_SECTION = {
-    // SPX category
     proxy: "SPX",
-
     baileys: "SPX",
     baileysinfo: "SPX",
     libraryinfo: "SPX",
-
     bancheck: "SPX",
     checkban: "SPX",
     whatsappban: "SPX",
-
-    // Main
     owner: "MAIN",
     alive: "MAIN",
     ping: "MAIN",
@@ -127,40 +117,26 @@ const NAME_SECTION = {
     botstatus: "MAIN",
     list: "MAIN",
     pair: "MAIN",
-
-    // Group
     groupstats: "GROUP",
     myactivity: "GROUP",
     groupinfo: "GROUP",
-
-    // Owner
     getsettings: "OWNER",
     delpp: "OWNER",
     setprofile: "OWNER",
     antibug: "OWNER",
-
-    // Downloader
     lyrics: "DOWNLOADER",
     mediafire: "DOWNLOADER",
     gitclone: "DOWNLOADER",
-
-    // AI
     chatbot: "AI",
     llama: "AI",
-
-    // Anime
     waifu: "ANIME",
     neko: "ANIME",
     shinobu: "ANIME",
     megumin: "ANIME",
     awoo: "ANIME",
-
-    // Group administration
     promote: "GROUP",
     demote: "GROUP",
     kick: "GROUP",
-
-    // Tools
     getpp: "TOOLS"
 };
 
@@ -459,7 +435,7 @@ function makeHeader({ prefix, mode, speed, ram, total, sock }) {
         row("platform", platformName()),
         row("speed", `${speed} ms`),
         row("uptime", formatUptime(sock)),
-        row("version", `v${config.VERSION || "2.1.0"}`),
+        row("version", `v${config.VERSION || "2.1.1"}`),
         row("usage", `${ram.used} MB of ${ram.total} MB`),
         row("ram", `[${bar}] ${ram.percent || 0}%`),
         row("commands", total),
@@ -467,7 +443,6 @@ function makeHeader({ prefix, mode, speed, ram, total, sock }) {
     ].join("\n");
 }
 
-// Uses the picture set with .setmenuimage if there is one, else assets/menu.jpg.
 function getMenuImage() {
     try {
         const db = require("../database");
@@ -498,7 +473,6 @@ const menuCommand = {
         const prefix = extra.prefix || config.PREFIX || ".";
         const { groups, order } = groupCommands(extra.commands);
 
-        // Makes the PING button on the menu work.
         attachMenuButtons(sock);
 
         const total = [...groups.values()].reduce(
@@ -510,7 +484,6 @@ const menuCommand = {
             .trim()
             .toLowerCase();
 
-        // .menu list
         if (first === "list") {
             const lines = order.map(section =>
                 `┃ ${SECTION_ICON[section]} ${prefix}menu ${section.toLowerCase()} ➜ ${groups.get(section).length}`
@@ -527,7 +500,6 @@ const menuCommand = {
             }, { quoted: msg });
         }
 
-        // .menu <section>
         if (first) {
             const section = findSection(first, order);
 
@@ -551,7 +523,6 @@ const menuCommand = {
             }, { quoted: msg });
         }
 
-        // Full menu.
         const sessionOwner = String(extra.sessionOwner || "")
             .replace(/\D/g, "");
 
@@ -577,22 +548,18 @@ const menuCommand = {
 
         const style = getStyle(extra);
 
-        // The "WhatsApp Business ✓ / Contact" bubble shown above styles 1-3.
         const phone = String(sock.user?.id || "").split(":")[0].split("@")[0];
         const card = verifiedQuote(cleanBotName(), phone);
 
-        // STYLE 4: plain boxed list, everything visible, no image.
         if (style === "4") {
             return sock.sendMessage(from, {
                 text: [header, "", list, "", FOOTER].join("\n")
             }, { quoted: msg });
         }
 
-        // Styles 1-3: stats box first, commands folded under "Read more".
         const body = [header, READ_MORE, list].join("\n");
         const caption = `${body}\n\n${FOOTER}`;
 
-        // STYLE 3: same, without the image.
         if (style === "3") {
             return sock.sendMessage(from, { text: caption }, { quoted: card });
         }
@@ -603,7 +570,6 @@ const menuCommand = {
             return sock.sendMessage(from, { text: caption }, { quoted: card });
         }
 
-        // STYLE 1: image + Read more + OPEN REPO and PING buttons.
         if (style === "1") {
             try {
                 await sendMenuWithButtons(sock, from, card, {
@@ -622,7 +588,6 @@ const menuCommand = {
             }
         }
 
-        // STYLE 2 (and the fallback for style 1): image + Read more, no buttons.
         try {
             return await sock.sendMessage(from, {
                 image,
