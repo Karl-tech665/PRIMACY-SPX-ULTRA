@@ -1,10 +1,8 @@
+
 "use strict";
 
 /*
  * SPX commands: baileys, site, update, session.
- *
- * The menu groups this file under the SPX category, so everything defined
- * here shows up there automatically.
  */
 
 const fs = require("fs");
@@ -42,7 +40,7 @@ function readPackage(name) {
 
                 if (pkg.name === name) return pkg;
             } catch {
-                // Keep looking in the parent folders.
+                // Keep looking in parent folders.
             }
         }
 
@@ -97,7 +95,7 @@ async function remotePackage() {
 
             if (res.data?.version) return res.data;
         } catch {
-            // Try the next branch name.
+            // Try the next branch.
         }
     }
 
@@ -134,7 +132,9 @@ const baileysCommand = {
             ? pkg.author
             : pkg.author?.name || "Unknown";
 
-        const license = typeof pkg.license === "string" ? pkg.license : "Unknown";
+        const license = typeof pkg.license === "string"
+            ? pkg.license
+            : "Unknown";
 
         const lines = [
             "╭━━〔 ⚜️ 𝐏𝐑𝐈𝐌𝐀𝐂𝐘 𝐒𝐏𝐗 ⚜️ 〕━━⬣",
@@ -193,7 +193,7 @@ const siteCommand = {
         const text = [
             "┏━━『 *DEPLOYMENT TUTORIALS* 』━━",
             "",
-            `✬ Choose a platform below to deploy`,
+            "✬ Choose a platform below to deploy",
             `  *${config.BOT_NAME}*`,
             "",
             "┃ *Available Platforms*",
@@ -219,7 +219,10 @@ const siteCommand = {
                 footer: "Powered by ⚜️PRIME⚜️",
                 buttons: PLATFORMS.map(([label, url]) => ({
                     name: "cta_url",
-                    buttonParamsJson: JSON.stringify({ display_text: label, url })
+                    buttonParamsJson: JSON.stringify({
+                        display_text: label,
+                        url
+                    })
                 }))
             }, { quoted: msg });
         } catch (error) {
@@ -235,83 +238,99 @@ const siteCommand = {
     }
 };
 
-/* .update */
+/* .update — CHECK ONLY, NO INSTALLATION */
 
 const updateCommand = {
     name: "update",
-    aliases: ["checkupdate"],
-    description: "Check GitHub for a newer version and redeploy the bot (owner only)",
+    aliases: ["checkupdate", "versioncheck"],
+    description: "Check the latest official PRIMACY SPX ULTRA version",
     category: "tools",
 
-    async execute(sock, from, args, msg, extra = {}) {
-        const sender = extra.sender || msg?.key?.participant || msg?.key?.remoteJid;
-
-        if (!isOwner(sender, extra)) {
-            return say(sock, from, msg, "❌ Owner only.");
-        }
-
-        const installed = config.VERSION;
+    async execute(sock, from, args, msg) {
+        const installed = String(config.VERSION || "Unknown");
         const header = "╭━━〔 🔄 *UPDATE* 〕━━⬣";
 
         await say(sock, from, msg, [
             header,
-            "┃ Checking for updates...",
+            "┃ 🔎 Checking for updates...",
             `┃ Installed version: *v${installed}*`,
-            "╰━━━━━━━━━━━━━━⬣"
+            "╰━━━━━━━━━━━━━━━━━━━━━━⬣"
         ].join("\n"));
-
-        const remote = await remotePackage();
-
-        if (!remote) {
-            return say(sock, from, msg, "❌ Could not reach GitHub to check for updates. Try again in a minute.");
-        }
-
-        if (compareVersions(remote.version, installed) <= 0) {
-            return say(sock, from, msg, [
-                header,
-                `┃ ✅ You are on the latest version (*v${installed}*).`,
-                "╰━━━━━━━━━━━━━━⬣"
-            ].join("\n"));
-        }
-
-        const hook = process.env.DEPLOY_HOOK_URL;
-
-        if (!hook) {
-            return say(sock, from, msg, [
-                header,
-                `┃ ⬆️ New version available: *v${remote.version}* (you have v${installed})`,
-                "┃",
-                "┃ I can update myself if you add a deploy hook.",
-                "┃ On Render: Settings → Deploy Hook, copy the link,",
-                "┃ then add it as DEPLOY_HOOK_URL in Environment.",
-                "┃",
-                "┃ Or just redeploy from your host's dashboard.",
-                "╰━━━━━━━━━━━━━━⬣"
-            ].join("\n"));
-        }
 
         try {
-            try {
-                await axios.post(hook, null, { timeout: 15000 });
-            } catch (error) {
-                // Some hosts only accept GET on the hook link.
-                await axios.get(hook, { timeout: 15000 });
+            const remote = await remotePackage();
+
+            if (!remote || !remote.version) {
+                return say(
+                    sock,
+                    from,
+                    msg,
+                    [
+                        header,
+                        "┃ ❌ Could not reach the official update information.",
+                        "┃ Please try again later.",
+                        "╰━━━━━━━━━━━━━━━━━━━━━━⬣"
+                    ].join("\n")
+                );
             }
+
+            const latest = String(remote.version);
+
+            const comparison = compareVersions(latest, installed);
+
+            let result;
+
+            if (comparison === 0) {
+                result = [
+                    "┃",
+                    `┃ ✅ You are using the latest version (*v${installed}*).`
+                ];
+            } else if (comparison > 0) {
+                result = [
+                    "┃",
+                    "┃ 🆕 *A new update is available!*",
+                    `┃ Installed: *v${installed}*`,
+                    `┃ Latest: *v${latest}*`,
+                    "┃",
+                    "┃ Please contact your bot administrator",
+                    "┃ to update the hosting installation."
+                ];
+            } else {
+                result = [
+                    "┃",
+                    "┃ ℹ️ Your installed version is newer",
+                    "┃ than the latest version listed on GitHub."
+                ];
+            }
+
+            return say(
+                sock,
+                from,
+                msg,
+                [
+                    header,
+                    ...result,
+                    "╰━━━━━━━━━━━━━━━━━━━━━━⬣",
+                    "",
+                    FOOTER
+                ].join("\n")
+            );
+
         } catch (error) {
-            return say(sock, from, msg, `❌ The deploy hook did not work: ${error.message}`);
+            console.error("[PRIMACY UPDATE CHECK]", error.message);
+
+            return say(
+                sock,
+                from,
+                msg,
+                [
+                    header,
+                    "┃ ❌ Update check failed.",
+                    "┃ Please try again later.",
+                    "╰━━━━━━━━━━━━━━━━━━━━━━⬣"
+                ].join("\n")
+            );
         }
-
-        const note = process.env.SESSION_ID
-            ? "Your WhatsApp link comes back from SESSION_ID."
-            : "⚠️ SESSION_ID is not set, so you may need to pair again after the restart.";
-
-        return say(sock, from, msg, [
-            header,
-            `┃ ⬆️ Updating *v${installed}* → *v${remote.version}*`,
-            "┃ The bot restarts in about 2 to 3 minutes.",
-            `┃ ${note}`,
-            "╰━━━━━━━━━━━━━━⬣"
-        ].join("\n"));
     }
 };
 
@@ -385,4 +404,9 @@ const sessionCommand = {
     }
 };
 
-module.exports = [baileysCommand, siteCommand, updateCommand, sessionCommand];
+module.exports = [
+    baileysCommand,
+    siteCommand,
+    updateCommand,
+    sessionCommand
+];
