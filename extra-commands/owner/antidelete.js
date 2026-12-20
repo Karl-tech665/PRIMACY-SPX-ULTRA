@@ -15,6 +15,25 @@ const {
 } = require('@whiskeysockets/baileys');
 const CONFIG_PATH = path.join(__dirname, '../../data/antidelete.json');
 const messageStore = new Map();
+
+// Ignore duplicate revoke notifications for the same message.
+// Baileys can emit the same revoke update more than once.
+const recentDeleteEvents = new Map();
+function isDuplicateDelete(chatId, messageId) {
+  const now = Date.now();
+  const key = `${chatId}:${messageId}`;
+  const previous = recentDeleteEvents.get(key);
+  if (previous && now - previous < 2 * 60 * 1000) return true;
+
+  recentDeleteEvents.set(key, now);
+  for (const [eventKey, timestamp] of recentDeleteEvents) {
+    if (now - timestamp > 2 * 60 * 1000) recentDeleteEvents.delete(eventKey);
+  }
+  while (recentDeleteEvents.size > 5000) {
+    recentDeleteEvents.delete(recentDeleteEvents.keys().next().value);
+  }
+  return false;
+}
 const loadConfig = () => {
   try {
     if (!fs.existsSync(CONFIG_PATH)) fs.writeFileSync(CONFIG_PATH, '{}');
@@ -202,6 +221,7 @@ const handleDelete = async (sock, revokeItems) => {
       if (!chatMap) continue;
       const stored = chatMap.get(deletedId);
       if (!stored) continue;
+      if (isDuplicateDelete(chatId, deletedId)) continue;
       await sendRecovered(sock, targetJid, stored, chatId);
     }
   } catch (e) {
