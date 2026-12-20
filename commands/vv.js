@@ -378,7 +378,17 @@ module.exports = {
 
         const quotedInfo = extractViewOnceMedia(context.quotedMessage);
 
-        if (!quotedInfo && !viewOnceCache.get(context.stanzaId)) {
+        // WhatsApp may strip the media from the quoted copy. Check the
+        // original message saved by messageStore before rejecting the reply.
+        const storedChatId = context.remoteJid || chatId;
+        const storedOriginal =
+            store.messages[storedChatId]?.[context.stanzaId] ||
+            store.messages[chatId]?.[context.stanzaId];
+        const storedInfo = storedOriginal?.message
+            ? extractViewOnceMedia(storedOriginal.message)
+            : null;
+
+        if (!quotedInfo && !viewOnceCache.get(context.stanzaId) && !storedInfo) {
             return say(sock, from, msg, "❌ That message doesn't look like a view-once photo, video or audio.");
         }
 
