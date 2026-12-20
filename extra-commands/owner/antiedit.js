@@ -32,6 +32,25 @@ function setMode(mode) {
   });
 }
 const messageStore = new Map();
+
+// Suppress repeated delivery of the same edited content for a short window.
+// A later edit with different content is still reported.
+const recentEditEvents = new Map();
+function isDuplicateEdit(chatId, messageId, editedText) {
+  const now = Date.now();
+  const key = `${chatId}:${messageId}:${editedText}`;
+  const previous = recentEditEvents.get(key);
+  if (previous && now - previous < 2 * 60 * 1000) return true;
+
+  recentEditEvents.set(key, now);
+  for (const [eventKey, timestamp] of recentEditEvents) {
+    if (now - timestamp > 2 * 60 * 1000) recentEditEvents.delete(eventKey);
+  }
+  while (recentEditEvents.size > 5000) {
+    recentEditEvents.delete(recentEditEvents.keys().next().value);
+  }
+  return false;
+}
 function storeMessage(msg) {
   try {
     if (!msg?.key?.id || !msg.message) return;
@@ -79,6 +98,7 @@ async function handleAntiEdit(sock, updates) {
       const editedText = newMsg.conversation || newMsg.extendedTextMessage?.text || null;
       if (!editedText) continue;
       if (originalText && originalText === editedText) continue;
+      if (isDuplicateEdit(chatId, originalMsgId, editedText)) continue;
       const timestamp = original?.timestamp ? new Date(original.timestamp * 1000).toLocaleString('en-GB', {
         hour12: false,
         timeZone: config.timezone || 'Africa/Nairobi',
