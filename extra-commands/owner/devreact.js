@@ -77,7 +77,7 @@ module.exports = {
   name: 'devreact',
   aliases: ['devreaction'],
   category: 'owner',
-  description: 'Shows the developer auto-react settings',
+  description: 'Shows the always-on developer group reaction settings',
   usage: '.devreact',
   ownerOnly: true,
   async execute(sock, msg, args, extra) {
