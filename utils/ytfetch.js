@@ -8,11 +8,8 @@
  *   ensureMp3(buffer)            -> Buffer   (real MP3 data, converted with ffmpeg if needed)
  *   cleanName(text, max)         -> safe file name
  *
- * YouTube blocks downloads from most free hosts, so several download APIs are
- * tried first and YouTube itself is the last resort. You can add your own with
- * these environment variables ({url} is replaced by the video link):
- *   YT_API_AUDIO=https://example.com/ytmp3?url={url}
- *   YT_API_VIDEO=https://example.com/ytmp4?url={url}
+ * CypherX is tried first. Existing providers and direct YouTube fallback
+ * remain available as backup sources.
  */
 
 const fs = require("fs");
@@ -27,6 +24,7 @@ ffmpeg.setFfmpegPath(ffmpegPath);
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const MAX_MEDIA_BYTES = 60 * 1024 * 1024;
+const CYpherX_BASE = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\/+$/, "");
 
 let ytAgent;
 try {
@@ -103,7 +101,6 @@ function providerList(kind) {
     return list;
 }
 
-// Finds the download link inside whatever JSON a provider sends back.
 function pickMediaUrl(data) {
     const found = [];
 
@@ -169,7 +166,52 @@ async function streamToBuffer(stream, limitBytes = MAX_MEDIA_BYTES) {
     return Buffer.concat(chunks);
 }
 
+async function getCypherXMedia(videoUrl, kind) {
+    if (!/^https?:\/\//i.test(String(CYpherX_BASE))) {
+        throw new Error("CypherX API address is invalid");
+    }
+
+    const response = await axios.get(`${CYpherX_BASE}/download`, {
+        params: {
+            url: videoUrl,
+            type: kind === "audio" ? "audio" : "video"
+        },
+        timeout: 180000,
+        headers: {
+            "User-Agent": UA,
+            Accept: "application/json"
+        }
+    });
+
+    const data = response.data;
+
+    if (!data || typeof data !== "object" || data.success === false) {
+        throw new Error(data?.message || "CypherX returned an unsuccessful response");
+    }
+
+    const result = data.result || data.data || data;
+    const link = result.download_url || result.downloadUrl || pickMediaUrl(result);
+
+    if (!link || !/^https?:\/\//i.test(link)) {
+        throw new Error("CypherX did not return a valid media URL");
+    }
+
+    return fetchMedia(link);
+}
+
 async function getYoutubeFile(videoUrl, kind) {
+    if (!["audio", "video"].includes(kind)) {
+        throw new Error('Download kind must be "audio" or "video".');
+    }
+
+    // Primary provider: CypherX unified downloader.
+    try {
+        return await getCypherXMedia(videoUrl, kind);
+    } catch (e) {
+        console.log(`[${kind}] CypherX failed: ${e.message}`);
+    }
+
+    // Existing providers remain as fallbacks.
     const encoded = encodeURIComponent(videoUrl);
 
     for (const build of providerList(kind)) {
@@ -215,8 +257,6 @@ function looksLikeMp3(buf) {
     return buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
 }
 
-// Returns real MP3 bytes. Download services usually give MP3 already; when the
-// file is webm/m4a (direct YouTube fallback) it is converted with ffmpeg.
 async function ensureMp3(buf) {
     if (looksLikeMp3(buf)) return buf;
 
