@@ -41,6 +41,48 @@ async function tryRequest(getter, attempts = 3) {
     throw lastError;
 }
 
+const CYpherX_BASE = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\\/+$/, "");
+
+async function cypherxDownload(url, type) {
+    if (!/^https?:\\/\\//i.test(String(url || ""))) {
+        throw new Error("A valid media URL is required");
+    }
+
+    const response = await axios.get(`${CYpherX_BASE}/download`, {
+        params: type ? { url, type } : { url },
+        timeout: 180000,
+        headers: {
+            "User-Agent": USER_AGENT,
+            Accept: "application/json"
+        }
+    });
+
+    const data = response.data;
+    if (!data || typeof data !== "object" || data.success === false) {
+        throw new Error(data?.message || "CypherX download failed");
+    }
+
+    const result = data.result || data.data || data;
+    const downloadUrl = result.download_url || result.downloadUrl || result.url;
+
+    if (!downloadUrl || !/^https?:\\/\\//i.test(downloadUrl)) {
+        throw new Error("CypherX did not return a download URL");
+    }
+
+    return { response: data, result, downloadUrl };
+}
+
+async function resolveYoutubeUrl(query) {
+    if (/^https?:\\/\\//i.test(String(query || ""))) return query;
+
+    const yts = require("yt-search");
+    const result = await yts(String(query || ""));
+    const video = result?.videos?.[0];
+
+    if (!video?.url) throw new Error("No matching YouTube video was found");
+    return video.url;
+}
+
 const APIs = {
     generateImage: async prompt => {
         try {
@@ -234,117 +276,62 @@ const APIs = {
     },
 
     getIzumiDownloadByUrl: async youtubeUrl => {
-        const response = await tryRequest(() =>
-            axios.get(
-                `https://apiskeith2-production-ec66.up.railway.app/download/audio?url=${encodeURIComponent(youtubeUrl)}`,
-                DOWNLOAD_HEADERS
-            )
-        );
-
-        if (response?.data?.status && response?.data?.result) {
-            return {
-                download: response.data.result,
-                thumbnail: response.data.result.thumbnail
-            };
-        }
-
-        throw new Error("no download URL returned");
+        const media = await cypherxDownload(youtubeUrl, "audio");
+        return {
+            download: media.downloadUrl,
+            thumbnail: media.result.thumbnail || media.result.metadata?.thumbnail,
+            title: media.result.title || media.result.metadata?.title
+        };
     },
 
     getIzumiDownloadByQuery: async query => {
-        const response = await tryRequest(() =>
-            axios.get(
-                `https://yt-dl.officialhectormanuel.workers.dev/?url=${encodeURIComponent(query)}`,
-                DOWNLOAD_HEADERS
-            )
-        );
-
-        if (response?.data?.audio) {
-            return {
-                download: response.data.audio,
-                title: response.data.title,
-                thumbnail: response.data.thumbnail
-            };
-        }
-
-        throw new Error("Izumi query: no download URL returned");
+        const youtubeUrl = await resolveYoutubeUrl(query);
+        const media = await cypherxDownload(youtubeUrl, "audio");
+        return {
+            download: media.downloadUrl,
+            title: media.result.title || media.result.metadata?.title || "YouTube audio",
+            thumbnail: media.result.thumbnail || media.result.metadata?.thumbnail
+        };
     },
 
     getEliteProTechDownloadByUrl: async youtubeUrl => {
-        const response = await tryRequest(() =>
-            axios.get(
-                `https://yt-dl.officialhectormanuel.workers.dev/?url=${encodeURIComponent(youtubeUrl)}`,
-                DOWNLOAD_HEADERS
-            )
-        );
-
-        if (response?.data?.audio) {
-            return {
-                download: response.data.audio,
-                title: response.data.title
-            };
-        }
-
-        throw new Error("casper audio: no download URL returned");
+        const media = await cypherxDownload(youtubeUrl, "audio");
+        return {
+            download: media.downloadUrl,
+            title: media.result.title || media.result.metadata?.title || "YouTube audio"
+        };
     },
 
     getEliteProTechVideoByUrl: async youtubeUrl => {
-        const response = await tryRequest(() =>
-            axios.get(
-                `https://apissupreme.vercel.app/media/ytmp4?apikey=supreme&url=${encodeURIComponent(youtubeUrl)}&format=mp4`,
-                DOWNLOAD_HEADERS
-            )
-        );
-
-        if (response?.data?.status && response?.data?.downloadUrl) {
-            return {
-                download: response.data.downloadUrl,
-                title: response.data.title
-            };
-        }
-
-        throw new Error("video: no download URL returned");
+        const media = await cypherxDownload(youtubeUrl, "video");
+        return {
+            download: media.downloadUrl,
+            title: media.result.title || media.result.metadata?.title || "YouTube video"
+        };
     },
 
     igDownload: async url => {
         try {
-            const response = await api.get(
-                "https://api.siputzx.my.id/api/d/igdl",
-                { params: { url } }
-            );
-            return response.data;
-        } catch {
-            throw new Error("Failed to download Instagram content");
+            const media = await cypherxDownload(url);
+            return {
+                success: true,
+                result: media.result,
+                download_url: media.downloadUrl
+            };
+        } catch (error) {
+            throw new Error(`Failed to download Instagram content: ${error.message}`);
         }
     },
 
     getTikTokDownload: async url => {
         try {
-            const response = await axios.get(
-                `https://api.siputzx.my.id/api/d/tiktok?url=${encodeURIComponent(url)}`,
-                {
-                    timeout: 15000,
-                    headers: { "User-Agent": USER_AGENT }
-                }
-            );
-
-            if (response.data?.status && response.data?.data) {
-                const data = response.data.data;
-
-                return {
-                    videoUrl:
-                        data.urls?.[0] ||
-                        data.video_url ||
-                        data.url ||
-                        data.download_url ||
-                        null,
-                    title: data.metadata?.title || "TikTok Video"
-                };
-            }
-
-            throw new Error("Invalid API response");
-        } catch {
-            throw new Error("TikTok download failed");
+            const media = await cypherxDownload(url, "video");
+            return {
+                videoUrl: media.downloadUrl,
+                title: media.result.title || media.result.metadata?.title || "TikTok Video"
+            };
+        } catch (error) {
+            throw new Error(`TikTok download failed: ${error.message}`);
         }
     }
 };
