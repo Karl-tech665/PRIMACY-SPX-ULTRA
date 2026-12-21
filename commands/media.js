@@ -185,7 +185,7 @@ async function streamToBuffer(stream, limitBytes = MAX_MEDIA_BYTES) {
 }
 
 async function cypherxDownload(url, type) {
-    const base = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\\/+$/, "");
+    const base = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\/+$/, "");
     const response = await axios.get(`${base}/download`, {
         params: type ? { url, type } : { url },
         timeout: 180000,
@@ -199,7 +199,7 @@ async function cypherxDownload(url, type) {
 
     const result = data.result || data.data || data;
     const link = result.download_url || result.downloadUrl || pickMediaUrl(result);
-    if (!link || !/^https?:\\/\\//i.test(link)) {
+    if (!link || !/^https?:\/\//i.test(link)) {
         throw new Error("CypherX did not return a media URL");
     }
 
