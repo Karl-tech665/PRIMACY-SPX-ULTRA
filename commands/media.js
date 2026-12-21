@@ -184,7 +184,36 @@ async function streamToBuffer(stream, limitBytes = MAX_MEDIA_BYTES) {
     return Buffer.concat(chunks);
 }
 
+async function cypherxDownload(url, type) {
+    const base = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\\/+$/, "");
+    const response = await axios.get(`${base}/download`, {
+        params: type ? { url, type } : { url },
+        timeout: 180000,
+        headers: { "User-Agent": UA, Accept: "application/json" }
+    });
+
+    const data = response.data;
+    if (!data || typeof data !== "object" || data.success === false) {
+        throw new Error(data?.message || "CypherX download failed");
+    }
+
+    const result = data.result || data.data || data;
+    const link = result.download_url || result.downloadUrl || pickMediaUrl(result);
+    if (!link || !/^https?:\\/\\//i.test(link)) {
+        throw new Error("CypherX did not return a media URL");
+    }
+
+    return { buffer: await fetchMedia(link), result, link };
+}
+
 async function getYoutubeFile(videoUrl, kind) {
+    try {
+        const media = await cypherxDownload(videoUrl, kind === "audio" ? "audio" : "video");
+        return media.buffer;
+    } catch (e) {
+        console.log(`[${kind}] CypherX failed: ${e.message}`);
+    }
+
     const encoded = encodeURIComponent(videoUrl);
 
     for (const build of providerList(kind)) {
@@ -298,14 +327,17 @@ module.exports = [
             const url = args[0];
             if (!/^https?:\/\//i.test(url || "")) return usage(sock, from, msg, "tiktok <TikTok link>");
             try {
-                const r = await axios.post("https://www.tikwm.com/api/", new URLSearchParams({ url, hd: "1" }).toString(), { timeout: 30000, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
-                const d = r.data?.data;
-                let v = d?.hdplay || d?.play;
-                if (!v) throw new Error(r.data?.msg || "no video");
-                if (v.startsWith("/")) v = "https://www.tikwm.com" + v;
-                const buf = await getBuffer(v);
-                await sock.sendMessage(from, { video: buf, caption: `📱 *${clip(d.title || "TikTok", 200)}*\n👤 ${d.author?.nickname || ""}` }, { quoted: msg });
-            } catch (e) { await say(sock, from, msg, "❌ Could not download that TikTok. Make sure the link is public and try again."); }
+                const media = await cypherxDownload(url, "video");
+                const d = media.result || {};
+                await sock.sendMessage(from, {
+                    video: media.buffer,
+                    mimetype: "video/mp4",
+                    caption: `📱 *${clip(d.title || d.metadata?.title || "TikTok", 200)}*\n👤 ${d.author || d.metadata?.uploader || ""}`
+                }, { quoted: msg });
+            } catch (e) {
+                console.log("tiktok download failed:", e.message);
+                await say(sock, from, msg, "❌ Could not download that TikTok. Make sure the link is public and try again.");
+            }
         }
     },
     {
@@ -314,17 +346,19 @@ module.exports = [
             const url = args[0];
             if (!/^https?:\/\//i.test(url || "")) return usage(sock, from, msg, "instagram <post or reel link>");
             try {
-                const s = require("@bochilteam/scraper");
-                const fn = s.instagramdl || s.instagram;
-                if (!fn) throw new Error("not available");
-                const r = await fn(url);
-                const list = Array.isArray(r) ? r : (r.media || r.video ? [].concat(r.media || r.video) : []);
-                const item = list[0];
-                const link = typeof item === "string" ? item : (item?.url || item?.link);
-                if (!link) throw new Error("no media");
-                const isVideo = /\.mp4/i.test(link);
-                await sock.sendMessage(from, { [isVideo ? "video" : "image"]: { url: link }, caption: "📸 Instagram" }, { quoted: msg });
-            } catch (e) { await say(sock, from, msg, "❌ Instagram downloads are unreliable (Instagram blocks bots). Try another link or try again later."); }
+                const media = await cypherxDownload(url);
+                const result = media.result || {};
+                const mediaUrl = media.link || "";
+                const kind = String(result.type || "").toLowerCase();
+                const isVideo = kind.includes("video") || /\\.(mp4|mov|webm|m4v)(\\?|$)/i.test(mediaUrl);
+                await sock.sendMessage(from, {
+                    [isVideo ? "video" : "image"]: media.buffer,
+                    caption: `📸 Instagram${result.title ? ` — ${clip(result.title, 150)}` : ""}`
+                }, { quoted: msg });
+            } catch (e) {
+                console.log("instagram download failed:", e.message);
+                await say(sock, from, msg, "❌ Instagram download failed. Make sure the post is public and try again.");
+            }
         }
     },
     {
@@ -333,14 +367,17 @@ module.exports = [
             const url = args[0];
             if (!/^https?:\/\//i.test(url || "")) return usage(sock, from, msg, "facebook <video link>");
             try {
-                const s = require("@bochilteam/scraper");
-                const fn = s.facebookdl || s.facebook;
-                if (!fn) throw new Error("not available");
-                const r = await fn(url);
-                const v = r.hd || r.sd || r.result?.[0]?.url || (Array.isArray(r) ? (r[0]?.url || r[0]) : null);
-                if (!v) throw new Error("no media");
-                await sock.sendMessage(from, { video: { url: typeof v === "string" ? v : v.url }, caption: "📘 Facebook" }, { quoted: msg });
-            } catch (e) { await say(sock, from, msg, "❌ Facebook downloads are unreliable. Make sure the video is public, or try again later."); }
+                const media = await cypherxDownload(url, "video");
+                const result = media.result || {};
+                await sock.sendMessage(from, {
+                    video: media.buffer,
+                    mimetype: "video/mp4",
+                    caption: `📘 Facebook${result.title ? ` — ${clip(result.title, 150)}` : ""}`
+                }, { quoted: msg });
+            } catch (e) {
+                console.log("facebook download failed:", e.message);
+                await say(sock, from, msg, "❌ Facebook download failed. Make sure the video is public and try again.");
+            }
         }
     },
     {
