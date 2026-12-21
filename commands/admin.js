@@ -1,4 +1,3 @@
-
 "use strict";
 
 const config = require("../config/config");
@@ -16,6 +15,23 @@ function reply(sock, from, msg, text) {
 
 function ownerOnly(sock, from, msg, extra) {
     return isOwner(senderOf(msg, extra), extra);
+}
+
+function sessionPrefix(extra = {}) {
+    const owner = String(extra.sessionOwner || "").replace(/\D/g, "");
+    const stored = owner
+        ? settingsStore.get(`${owner}_prefix`, null)
+        : null;
+
+    return stored === null || stored === undefined
+        ? (process.env.PREFIX || config.PREFIX || ".")
+        : String(stored);
+}
+
+function displayPrefix(prefix) {
+    return prefix.toLowerCase() === "none"
+        ? "NONE (prefixless)"
+        : prefix;
 }
 
 module.exports = [
@@ -41,7 +57,7 @@ module.exports = [
 
             return reply(sock, from, msg, box("BOT SETTINGS", [
                 `🛡️ *Mode:* ${String(mode).toUpperCase()}`,
-                `🔑 *Prefix:* ${config.PREFIX}`,
+                `🔑 *Prefix:* ${displayPrefix(sessionPrefix(extra))}`,
                 `👀 *Auto-read:* ${read("autoread")}`,
                 `🟢 *Always online:* ${read("alwaysonline")}`,
                 `📝 *Auto-bio:* ${read("autobio")}`,
@@ -52,29 +68,49 @@ module.exports = [
     {
         name: "setprefix",
         category: "owner",
-        description: "Change the command prefix until restart",
+        description: "Set this session's command prefix, or disable it with none",
 
         async execute(sock, from, args, msg, extra = {}) {
             if (!ownerOnly(sock, from, msg, extra)) {
                 return reply(sock, from, msg, "❌ Owner only.");
             }
 
-            const prefix = String(args[0] || "").trim();
-            if (!prefix || prefix.length > 3 || /\s/.test(prefix)) {
+            const owner = String(extra.sessionOwner || "").replace(/\D/g, "");
+            if (!owner) {
                 return reply(
                     sock,
                     from,
                     msg,
-                    `❌ Usage: ${config.PREFIX}setprefix <1-3 non-space characters>`
+                    "❌ Could not identify this bot session. Prefix was not changed."
                 );
             }
 
-            config.PREFIX = prefix;
+            const requested = String(args[0] || "").trim();
+            const prefix = requested.toLowerCase() === "none"
+                ? "none"
+                : requested;
+
+            if (
+                !prefix ||
+                (prefix !== "none" && (prefix.length > 3 || /\s/.test(prefix)))
+            ) {
+                return reply(
+                    sock,
+                    from,
+                    msg,
+                    "❌ Usage: setprefix <1-3 non-space characters|none>"
+                );
+            }
+
+            settingsStore.set(`${owner}_prefix`, prefix);
+
             return reply(
                 sock,
                 from,
                 msg,
-                `✅ Prefix changed to: *${prefix}*\n_This change lasts until the bot restarts. Set PREFIX in your hosting variables to make it permanent._`
+                prefix === "none"
+                    ? "✅ Prefix disabled for this session. You can now use recognised commands without a prefix, for example: *menu* or *ping*.\n\nUse *setprefix .* to restore the dot prefix."
+                    : `✅ Prefix for this session changed to: *${prefix}*\n\nOther paired sessions are not affected. The setting is saved and survives restarts.`
             );
         }
     },
@@ -95,7 +131,7 @@ module.exports = [
                     sock,
                     from,
                     msg,
-                    `❌ Usage: ${config.PREFIX}setbio <new About text>`
+                    `❌ Usage: ${sessionPrefix(extra) === "none" ? "" : sessionPrefix(extra)}setbio <new About text>`
                 );
             }
 
