@@ -41,10 +41,10 @@ async function tryRequest(getter, attempts = 3) {
     throw lastError;
 }
 
-const CYpherX_BASE = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\\/+$/, "");
+const CYpherX_BASE = String(process.env.DAVE_API_URL || "https://media.cypherx.site").trim().replace(/\/+$/, "");
 
 async function cypherxDownload(url, type) {
-    if (!/^https?:\\/\\//i.test(String(url || ""))) {
+    if (!/^https?:\/\//i.test(String(url || ""))) {
         throw new Error("A valid media URL is required");
     }
 
@@ -65,7 +65,7 @@ async function cypherxDownload(url, type) {
     const result = data.result || data.data || data;
     const downloadUrl = result.download_url || result.downloadUrl || result.url;
 
-    if (!downloadUrl || !/^https?:\\/\\//i.test(downloadUrl)) {
+    if (!downloadUrl || !/^https?:\/\//i.test(downloadUrl)) {
         throw new Error("CypherX did not return a download URL");
     }
 
@@ -73,7 +73,7 @@ async function cypherxDownload(url, type) {
 }
 
 async function resolveYoutubeUrl(query) {
-    if (/^https?:\\/\\//i.test(String(query || ""))) return query;
+    if (/^https?:\/\//i.test(String(query || ""))) return query;
 
     const yts = require("yt-search");
     const result = await yts(String(query || ""));
