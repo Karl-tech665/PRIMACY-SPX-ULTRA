@@ -345,8 +345,7 @@ function attachMessageEvents(sock, adaptedCommands) {
 
                         if (
                             !from ||
-                            from === "status@broadcast" ||
-                            from.endsWith("@newsletter")
+                            from === "status@broadcast"
                         ) {
                             continue;
                         }
@@ -354,6 +353,7 @@ function attachMessageEvents(sock, adaptedCommands) {
                         const sender = getSender(msg);
                         const isGroup = from.endsWith("@g.us");
 
+                        // Run reaction hooks for newsletters too.
                         for (const command of adaptedCommands) {
                             await invoke(
                                 command,
@@ -361,6 +361,11 @@ function attachMessageEvents(sock, adaptedCommands) {
                                 sock,
                                 msg
                             );
+                        }
+
+                        // Newsletters must not enter group/private command flows.
+                        if (from.endsWith("@newsletter")) {
+                            continue;
                         }
 
                         if (msg.key.fromMe) {
