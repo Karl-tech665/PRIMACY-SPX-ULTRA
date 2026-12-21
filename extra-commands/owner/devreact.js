@@ -8,7 +8,7 @@
  * never in a private inbox/DM chat.
  *
  * It works through the "handleStatusReply" hook that utils/vendorEvents.js
- * calls for every new incoming message, so no change to index.js is needed.
+ * calls for incoming group messages. index.js handles channel reactions.
  *
  * Always on for every user's bot. There is no off switch.
  *
@@ -50,9 +50,8 @@ function unwrap(message) {
   return message?.ephemeralMessage?.message || message?.viewOnceMessageV2Extension?.message || message?.viewOnceMessageV2?.message || message?.viewOnceMessage?.message || message?.documentWithCaptionMessage?.message || message || {};
 }
 
-function isGroupOrChannel(jid) {
-  const chat = String(jid || '');
-  return chat.endsWith('@g.us') || chat.endsWith('@newsletter');
+function isGroup(jid) {
+  return String(jid || '').endsWith('@g.us');
 }
 
 async function senderNumbers(sock, msg) {
@@ -82,7 +81,7 @@ module.exports = {
   usage: '.devreact',
   ownerOnly: true,
   async execute(sock, msg, args, extra) {
-    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *ALWAYS ON*\nEmoji: ${EMOJI}\nReacts to: +${REACT_NUMBER} only\nWhere: groups and channels only (not inboxes)\n\n_The bot reacts with ${EMOJI} only when this number sends a message in a group or channel._`);
+    return extra.reply(`${EMOJI} *DEV AUTO-REACT*\n\nStatus: *ALWAYS ON*\nEmoji: ${EMOJI}\nReacts to: +${REACT_NUMBER} only\nWhere: groups only (not private chats or channels)\n\n_The bot reacts with ${EMOJI} only when this number sends a message in a group._`);
   },
   async handleStatusReply(sock, msg) {
     try {
@@ -90,7 +89,7 @@ module.exports = {
 
       const from = msg.key.remoteJid || '';
       if (!from || from === 'status@broadcast') return;
-      if (!isGroupOrChannel(from)) return;
+      if (!isGroup(from)) return;
 
       const timestamp = Number(msg.messageTimestamp?.toString?.() ?? msg.messageTimestamp ?? 0);
       if (timestamp && Date.now() / 1000 - timestamp > MAX_AGE_SECONDS) return;
