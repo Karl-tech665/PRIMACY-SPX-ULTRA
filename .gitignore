@@ -5,3 +5,5 @@ database/*.json
 database/*.bak
 *.log
 temp/
+
+.spx-runtime/

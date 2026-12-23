@@ -11,3 +11,5 @@ yarn.lock
 README.md
 app.json
 .obfuscate-cache.json
+
+.spx-runtime
