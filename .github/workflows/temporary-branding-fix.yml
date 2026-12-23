@@ -1,0 +1,67 @@
+name: Temporary ULTRA identity correction
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/temporary-branding-fix.yml
+
+permissions:
+  contents: write
+
+jobs:
+  correct:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Correct bundled ULTRA identity references
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = 'runtime.bundle.js';
+          const source = fs.readFileSync(path, 'utf8');
+          const start = source.indexOf('const files = ') + 'const files = '.length;
+          const marker = source.indexOf(';\\nmodule.exports', start);
+          if (start < 'const files = '.length || marker < 0) throw new Error('Bundle map markers not found');
+          const files = JSON.parse(source.slice(start, marker));
+          const edits = {
+            'extra-commands/tools/git.js': s => s
+              .replace('const GITHUB_USER = "mgazah";', 'const GITHUB_USER = "Karl-tech665";')
+              .replace('const GITHUB_REPO = "Cyntron-X";', 'const GITHUB_REPO = "PRIMACY-SPX-ULTRA";')
+              .replaceAll('"User-Agent": "Cyntron-X"', '"User-Agent": "PRIMACY-SPX-ULTRA"'),
+            'extra-commands/general/getsettings.js': s => s.replace('https://github.com/mgazah/Cyntron-X', 'https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA'),
+            'extra-commands/owner/setbotname.js': s => s.replace("const DEFAULT_BOT_NAME = 'Cyntron-X';", "const DEFAULT_BOT_NAME = 'PRIMACY SPX ULTRA';"),
+            'extra-commands/general/ping.js': s => s.replaceAll('Cyntron-X', 'PRIMACY SPX ULTRA'),
+            'extra-commands/owner/broadcast.js': s => s.replaceAll('©Cyntron-X', '©PRIMACY SPX ULTRA'),
+            'extra-commands/owner/invite.js': s => s.replace("config.botName || 'Cyntron-X'", "config.botName || 'PRIMACY SPX ULTRA'"),
+            'extra-commands/tools/clone.js': s => s.replaceAll("'User-Agent': 'Cyntron-X'", "'User-Agent': 'PRIMACY-SPX-ULTRA'"),
+            'extra-commands/admin/antibot.js': s => s.replace("const WHITELIST_PATTERNS = [/cyntron/i, /cyntron[\\s\\-_]?x/i, /unstoppable/i];", "const WHITELIST_PATTERNS = [/primacy[\\s\\-_]?spx/i, /primacy[\\s\\-_]?spx[\\s\\-_]?ultra/i];"),
+            'config/index.js': s => s.replace('// Cyntron compatibility aliases', '// PRIMACY SPX ULTRA configuration aliases')
+          };
+          for (const [name, edit] of Object.entries(edits)) {
+            if (!Object.hasOwn(files, name)) throw new Error('Missing bundled file: ' + name);
+            const before = Buffer.from(files[name], 'base64').toString('utf8');
+            const after = edit(before);
+            if (before === after) throw new Error('No correction applied to ' + name);
+            files[name] = Buffer.from(after, 'utf8').toString('base64');
+          }
+          const updated = source.slice(0, start) + JSON.stringify(files) + source.slice(marker);
+          fs.writeFileSync(path, updated);
+          for (const name of Object.keys(edits)) {
+            const text = Buffer.from(files[name], 'base64').toString('utf8');
+            if (name.endsWith('/git.js') && (!text.includes('const GITHUB_USER = "Karl-tech665";') || !text.includes('const GITHUB_REPO = "PRIMACY-SPX-ULTRA";'))) throw new Error('Git command verification failed');
+            if (text.includes('mgazah') || text.includes('github.com/mgazah/Cyntron-X')) throw new Error('Old account reference remains in ' + name);
+          }
+          NODE
+      - name: Commit corrected bundle and remove temporary workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runtime.bundle.js
+          git rm .github/workflows/temporary-branding-fix.yml
+          git commit -m "PRIME"
+          git push
