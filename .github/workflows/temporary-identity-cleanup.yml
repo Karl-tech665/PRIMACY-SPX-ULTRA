@@ -22,7 +22,7 @@ jobs:
           const file = 'runtime.bundle.js';
           const source = fs.readFileSync(file, 'utf8');
           const begin = source.indexOf('const files = ') + 'const files = '.length;
-          const end = source.indexOf(';\\nmodule.exports', begin);
+          const end = source.indexOf(';\nmodule.exports', begin);
           if (begin < 14 || end < 0) throw new Error('Bundle structure not recognized');
           const files = JSON.parse(source.slice(begin, end));
           const edits = {
@@ -43,7 +43,7 @@ jobs:
           }
           const updated = source.slice(0, begin) + JSON.stringify(files) + source.slice(end);
           fs.writeFileSync(file, updated);
-          const verify = JSON.parse(updated.slice(begin, updated.indexOf(';\\nmodule.exports', begin)));
+          const verify = JSON.parse(updated.slice(begin, updated.indexOf(';\nmodule.exports', begin)));
           for (const name of Object.keys(edits)) {
             const body = Buffer.from(verify[name], 'base64').toString('utf8');
             if (/Cyntron|cyntron-x/i.test(body)) throw new Error('Old identifier remains in ' + name);
