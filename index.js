@@ -19,7 +19,7 @@ async function start() {
         throw new Error("GITHUB_TOKEN is missing. Add a read-only token with access to the private ULTRA core repository.");
     }
 
-    if (!/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(CORE_REPO)) {
+    if (CORE_REPO.split("/").length !== 2 || CORE_REPO.split("/").some(part => !/^[A-Za-z0-9_.-]+$/.test(part))) {
         throw new Error("CORE_REPO must use the owner/repository format.");
     }
 
