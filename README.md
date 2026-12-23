@@ -115,3 +115,9 @@
 npm install
 npm start
 ```
+
+## Compact Runtime Package
+
+The repository keeps a compact deployment layout. The complete ULTRA runtime, including command modules, configuration, utilities, web interface, databases, and runtime assets, is packed into `runtime.bundle.js`. The root `index.js` restores the bundled runtime locally at startup and launches the original bot entry point.
+
+No private CORE repository download or `CORE_GITHUB_TOKEN` is required. The bundle is not encrypted; anyone with access to this public repository can extract and inspect its contents.
