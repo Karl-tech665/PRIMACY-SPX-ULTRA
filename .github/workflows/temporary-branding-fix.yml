@@ -25,7 +25,7 @@ jobs:
           const path = 'runtime.bundle.js';
           const source = fs.readFileSync(path, 'utf8');
           const start = source.indexOf('const files = ') + 'const files = '.length;
-          const marker = source.indexOf(';\\nmodule.exports', start);
+          const marker = source.indexOf(';\nmodule.exports', start);
           if (start < 'const files = '.length || marker < 0) throw new Error('Bundle map markers not found');
           const files = JSON.parse(source.slice(start, marker));
           const edits = {
