@@ -116,8 +116,10 @@ npm install
 npm start
 ```
 
-## Compact Runtime Package
+## Self-Contained Runtime
 
-The repository keeps a compact deployment layout. The complete ULTRA runtime, including command modules, configuration, utilities, web interface, databases, and runtime assets, is packed into `runtime.bundle.js`. The root `index.js` restores the bundled runtime locally at startup and launches the original bot entry point.
+The complete PRIMACY SPX ULTRA runtime — command modules, configuration, utilities, web interface, databases, and assets — is included in this repository as bundled runtime parts under `runtime-source/`.
 
-No private CORE repository download or `CORE_GITHUB_TOKEN` is required. The bundle is not encrypted; anyone with access to this public repository can extract and inspect its contents.
+At startup, `index.js` joins those parts locally, restores the runtime, supplies its matching `package.json`, and starts the original bot. It does not download code from another repository and does not require a GitHub token or any CORE-related environment variables.
+
+The runtime bundle is encoded for packaging, not encrypted. Anyone with access to this public repository may decode and inspect it.
