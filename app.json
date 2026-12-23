@@ -50,6 +50,21 @@
       "description": "Optional WhatsApp Web version.",
       "value": "",
       "required": false
+    },
+    "GITHUB_TOKEN": {
+      "description": "Required read-only GitHub token with access to the private PRIMACY SPX ULTRA CORE repository.",
+      "value": "",
+      "required": true
+    },
+    "CORE_REPO": {
+      "description": "Private ULTRA core repository.",
+      "value": "Karl-tech665/PRIMACY-SPX-ULTRA-CORE",
+      "required": false
+    },
+    "CORE_BRANCH": {
+      "description": "Private ULTRA core branch.",
+      "value": "main",
+      "required": false
     }
   }
-    }
+}
