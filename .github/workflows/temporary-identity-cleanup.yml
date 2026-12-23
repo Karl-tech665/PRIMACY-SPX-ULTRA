@@ -1,0 +1,60 @@
+name: Temporary ULTRA identity cleanup
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/temporary-identity-cleanup.yml
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean remaining inherited identifiers
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const file = 'runtime.bundle.js';
+          const source = fs.readFileSync(file, 'utf8');
+          const begin = source.indexOf('const files = ') + 'const files = '.length;
+          const end = source.indexOf(';\\nmodule.exports', begin);
+          if (begin < 14 || end < 0) throw new Error('Bundle structure not recognized');
+          const files = JSON.parse(source.slice(begin, end));
+          const edits = {
+            'commands/vv.js': [["Cyntron-X's working .vv uses", 'the existing direct-stream implementation']],
+            'database.js': [['Compatibility bridge for Cyntron commands.', 'Compatibility bridge for legacy command modules.']],
+            'extra-commands/admin/vcf.js': [['cyntron-x-temp', 'primacy-spx-ultra-vcf-temp']],
+            'extra-commands/convert/converter.js': [['cyntron-x-conv', 'primacy-spx-ultra-conv']],
+            'extra-commands/tools/encrypt.js': [['cyntron-x-temp', 'primacy-spx-ultra-encrypt-temp']]
+          };
+          for (const [name, replacements] of Object.entries(edits)) {
+            if (!files[name]) throw new Error('Missing bundled file: ' + name);
+            let body = Buffer.from(files[name], 'base64').toString('utf8');
+            for (const [oldText, newText] of replacements) {
+              if (!body.includes(oldText)) throw new Error('Expected text missing in ' + name + ': ' + oldText);
+              body = body.replace(oldText, newText);
+            }
+            files[name] = Buffer.from(body, 'utf8').toString('base64');
+          }
+          const updated = source.slice(0, begin) + JSON.stringify(files) + source.slice(end);
+          fs.writeFileSync(file, updated);
+          const verify = JSON.parse(updated.slice(begin, updated.indexOf(';\\nmodule.exports', begin)));
+          for (const name of Object.keys(edits)) {
+            const body = Buffer.from(verify[name], 'base64').toString('utf8');
+            if (/Cyntron|cyntron-x/i.test(body)) throw new Error('Old identifier remains in ' + name);
+          }
+          if (Object.keys(verify).length !== 292) throw new Error('Unexpected runtime file count');
+          NODE
+      - name: Commit and remove temporary workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runtime.bundle.js
+          git rm .github/workflows/temporary-identity-cleanup.yml
+          git commit -m "PRIME"
+          git push
