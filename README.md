@@ -50,14 +50,6 @@ environment settings, then restart.
 - 🔄 `.update` self-update + `.restart` with success message
 - 🎨 Prefix per session (dot, custom, or none), menu follows it
 
-## 🗂️ Structure (11 files)
-
-This repo is intentionally just 11 root files: `.env`, `.npmrc`,
-`Procfile`, `README.md`, `app.json`, `cx-platform.json`, `fly.toml`,
-`heroku.yml`, `index.js`, `package.json`, `railway.json`.
-The full bot runtime is embedded in `index.js` and extracted to
-`.spx-runtime/` at startup.
-
 ## ▶️ Run locally
 
 ```
