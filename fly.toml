@@ -1,9 +1,9 @@
-# PRIMACY SPX ULTRA - Fly.io
+# PRIMACY SPX ULTRA - Fly.io (11-file layout, buildpack - no Dockerfile)
 app = "primacy-spx-ultra"
 primary_region = "jnb"
 
 [build]
-  dockerfile = "Dockerfile"
+  builder = "heroku/buildpacks:24"
 
 [env]
   NODE_ENV = "production"

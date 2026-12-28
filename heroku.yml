@@ -1,6 +1,3 @@
-# PRIMACY SPX ULTRA - Heroku container stack
-build:
-  docker:
-    web: Dockerfile
+# PRIMACY SPX ULTRA - Heroku (Node buildpack via app.json; no Dockerfile in 11-file layout)
 run:
   web: node index.js

@@ -9,7 +9,7 @@
     "multi-session"
   ],
   "repository": "https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA",
-  "logo": "https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/main/assets/menu.jpg",
+  "logo": "https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA-CORE/main/assets/menu.jpg",
   "env": {
     "SESSION_ID": {
       "description": "PRIMACY SPX ULTRA session ID (PRIMACY-SPX:~...) - get yours on the pairing page.",
@@ -51,5 +51,10 @@
       "value": "",
       "required": false
     }
-  }
+  },
+  "buildpacks": [
+    {
+      "url": "heroku/nodejs"
+    }
+  ]
 }
