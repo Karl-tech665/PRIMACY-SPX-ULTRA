@@ -123,3 +123,35 @@ The complete PRIMACY SPX ULTRA runtime — command modules, configuration, utili
 At startup, `index.js` joins those parts locally, restores the runtime, supplies its matching `package.json`, and starts the original bot. It does not download code from another repository and does not require a GitHub token or any CORE-related environment variables.
 
 The runtime bundle is encoded for packaging, not encrypted. Anyone with access to this public repository may decode and inspect it.
+
+## 📁 Project Structure
+
+```
+PRIMACY-SPX-ULTRA/
+├── index.js            # entry point (loader)
+├── package.json        # dependencies + start script
+├── .env.example        # copy to .env, fill your values (never commit .env)
+├── .npmrc              # legacy-peer-deps for clean installs
+├── Dockerfile          # Docker hosts (Koyeb, Fly, Railway, Render)
+├── Procfile            # Heroku / panel hosts
+├── app.json            # Heroku deploy button + env form
+├── heroku.yml          # Heroku container stack
+├── fly.toml            # Fly.io (persistent volume at /data)
+├── railway.json        # Railway (Dockerfile builder)
+├── render.yaml         # Render blueprint (persistent disk at /data)
+├── cx-platform.json    # CypherX panel hosts
+├── assets/             # banner / menu images
+└── runtime-source/     # bundled bot runtime (auto-extracted at startup)
+```
+
+### Deploy notes
+
+- Start command everywhere: `node index.js` (or `npm start`). The pairing
+  site listens on `PORT` from the host.
+- **Sessions need persistent storage.** On Fly/Railway/Render attach a
+  volume/disk and set `SESSION_DIR=/data/session` (already set in
+  `fly.toml` / `render.yaml`). On Heroku and other ephemeral hosts the
+  filesystem resets on restart — keep your `SESSION_ID` saved privately
+  and set it as an env var so the bot restores itself.
+- Set env vars in the host dashboard, never in code: `SESSION_ID`,
+  `OWNER_NUMBER`, `OWNER_NAME`, `BOT_MODE`, `PREFIX`.
