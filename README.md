@@ -4,7 +4,7 @@
 
 **Premium multi-session WhatsApp bot — v2.1.2**
 
-<img src="https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/971e20d457157cd7a81e19221da79b34ecd3e184/assets/menu.jpg" alt="PRIMACY SPX ULTRA" width="720"/>
+<img src="https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/45f014fa3475d4f4a7924f69038e9402a5784292/assets/logo.svg" alt="PRIMACY SPX ULTRA" width="720"/>
 
 [![Stars](https://img.shields.io/github/stars/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/stargazers)
 [![Forks](https://img.shields.io/github/forks/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/forks)
@@ -42,7 +42,7 @@ Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
    After that: node index.js
 6. Set SESSION_ID in panel variables (never share it)
 7. Start → open your deployment /pair page if no session yet
-8. Console should show: Embedded runtime loaded. bundle=36066e964a5b files=324
+8. Console should show: Embedded runtime loaded. bundle=d7fb50e956ff files=324
 ```
 
 ## 🔐 Session pair
