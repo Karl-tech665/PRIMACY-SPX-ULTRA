@@ -1,9 +1,0 @@
-node_modules/
-session/
-.env
-database/*.json
-database/*.bak
-*.log
-temp/
-
-.spx-runtime/
