@@ -1,6 +1,6 @@
 "use strict";
 // Bundled PRIMACY SPX ULTRA runtime. Generated automatically.
-// Built: 2026-12-28T10:12:38.331Z  Bundle: 53cc9b4202ea  Files: 311
+// Built: 2026-12-28T10:33:46.943Z  Bundle: 110294bf8204  Files: 312
 const fs = require("fs");
 const path = require("path");
 const root = path.join(__dirname, ".spx-runtime");
