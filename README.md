@@ -1,41 +1,98 @@
+<div align="center">
+
 # ⚜️ PRIMACY SPX ULTRA ⚜️
 
-**Premium multi-session WhatsApp bot** — v2.1.2, powered by PRIME.
+**Premium multi-session WhatsApp bot — v2.1.2**
 
-![PRIMACY SPX ULTRA](https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA-CORE/main/assets/menu.jpg)
+<img src="https://raw.githubusercontent.com/Karl-tech665/PRIMACY-SPX-ULTRA/971e20d457157cd7a81e19221da79b34ecd3e184/assets/menu.jpg" alt="PRIMACY SPX ULTRA" width="720"/>
 
-## Deploy
+[![Stars](https://img.shields.io/github/stars/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/stargazers)
+[![Forks](https://img.shields.io/github/forks/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/forks)
+[![Version](https://img.shields.io/badge/version-2.1.2-gold?style=for-the-badge)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
+[![Node](https://img.shields.io/badge/Node.js-%3E%3D18-green?style=for-the-badge&logo=node.js)](https://nodejs.org)
+
+**1,288 command names · 546 handlers · multi-session · session-owner settings**
+
+</div>
+
+---
+
+## 📥 Download
+
+[![Download ZIP](https://img.shields.io/badge/⬇%20DOWNLOAD-ZIP-gold?style=for-the-badge)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/archive/refs/heads/main.zip)
+
+## 🚀 Deploy
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template?template=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
+[![Deploy on Fly.io](https://img.shields.io/badge/Deploy-Fly.io-8B5CF6?style=for-the-badge&logo=flydotio)](https://fly.io/launch?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 
-## Session pair
+## 🔐 Session pair
 
-Get your session ID on the pairing site, then set it as `SESSION_ID`
-in your host's environment settings:
-
-**https://spxhostingx.bot-keep.xyz**
+Deploy first, then open **your own deployed bot's pairing page** (the
+`/pair` route on your deployment URL) and pair with a code or QR.
+Set the session ID it gives you as `SESSION_ID` in your host's
+environment settings, then restart.
 
 > ⚠️ Keep your session ID private — anyone with it can use your
 > WhatsApp. Never commit it to GitHub or paste it in chat.
 
-## Structure (11 files)
+## ✨ Features
+
+- ⚜️ Professional PRIMACY card replies, whole-bot `setfont` per session
+- 👥 Multi-session — each session owner controls only their own bot
+- 🎧 Music/video downloaders, YouTube search, AI, fun & utility
+- 🛡️ Anti-view-once (`antivv on/private/public`), anti-group-status,
+  antidelete, anticall, auto-approve join requests
+- 📞 Real group voice call (`.gccall`), group wallpaper, group status
+- 👋 Welcome/goodbye with image, connected card to your own DM
+- 🔄 `.update` self-update + `.restart` with success message
+- 🎨 Prefix per session (dot, custom, or none), menu follows it
+
+## 🗂️ Structure (11 files)
 
 This repo is intentionally just 11 root files: `.env`, `.npmrc`,
 `Procfile`, `README.md`, `app.json`, `cx-platform.json`, `fly.toml`,
 `heroku.yml`, `index.js`, `package.json`, `railway.json`.
 The full bot runtime is embedded in `index.js` and extracted to
-`.spx-runtime/` at startup. Source lives in PRIMACY-SPX-ULTRA-CORE.
+`.spx-runtime/` at startup.
 
-`.env` here is a template with placeholders only — put real values
-(`SESSION_ID`, `OWNER_NUMBER`, ...) in your host's settings page.
-
-## Run
+## ▶️ Run locally
 
 ```
 npm install
 npm start
 ```
 
-> ⚜️ Powered by PRIME ⚜️
+## ⚙️ Environment variables
+
+Set these in your host's settings page (`.env` here is a template
+with placeholders only — never commit real values):
+
+| Variable | Meaning |
+|---|---|
+| `SESSION_ID` | Your paired session ID (required) |
+| `OWNER_NUMBER` | Optional extra owner number, digits with country code |
+| `OWNER_NAME` | Owner display name (default `PRIME`) |
+| `BOT_MODE` | `PUBLIC` or `PRIVATE` |
+| `PREFIX` | Command prefix (default `.`) |
+| `PORT` | Web/pairing port (host usually sets it) |
+| `SESSION_DIR` | Session storage folder |
+
+## 🔄 Update & restart
+
+- `.update check` — see installed vs latest
+- `.update` — install latest, then restart automatically
+- `.restart` — restart; success message + connected card on return
+
+> Host must restart the process on exit and keep the session folder
+> on persistent disk, or pairing/settings can be lost.
+
+---
+
+<div align="center">
+
+**⚜️ Powered by PRIME · Built by Karl ⚜️**
+
+</div>
