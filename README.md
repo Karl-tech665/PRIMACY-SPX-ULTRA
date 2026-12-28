@@ -28,14 +28,22 @@
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy-Fly.io-8B5CF6?style=for-the-badge&logo=flydotio)](https://fly.io/launch?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 
-## 🧩 How it loads
 
-This repo is the 11-file deploy loader. At startup it downloads the
-bot runtime (commands, utils, config, assets) from
-**Karl-tech665/PRIMACY-SPX-ULTRA-CORE**, caches it by commit, and
-falls back to the cached copy if GitHub is unreachable. If CORE is
-private, set `CORE_TOKEN` in your host's environment settings —
-never commit a token.
+## 🖥️ Panel (Pterodactyl / Botkeep)
+
+Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
+
+```
+1. Download the PRIMACY-SPX-ULTRA zip
+2. Panel → Files → Upload zip
+3. Extract at root (index.js + package.json at top level, no wrapping folder)
+4. Startup file: index.js
+5. First run: npm install && node index.js
+   After that: node index.js
+6. Set SESSION_ID in panel variables (never share it)
+7. Start → open your deployment /pair page if no session yet
+8. Console should show: Embedded runtime loaded. bundle=36066e964a5b files=324
+```
 
 ## 🔐 Session pair
 
@@ -80,7 +88,6 @@ with placeholders only — never commit real values):
 | `PREFIX` | Command prefix (default `.`) |
 | `PORT` | Web/pairing port (host usually sets it) |
 | `SESSION_DIR` | Session storage folder |
-| `CORE_TOKEN` | Only if CORE repo is private (host env only) |
 
 ## 🔄 Update & restart
 
