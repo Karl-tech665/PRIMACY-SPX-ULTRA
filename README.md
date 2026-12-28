@@ -28,6 +28,15 @@
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy-Fly.io-8B5CF6?style=for-the-badge&logo=flydotio)](https://fly.io/launch?repo=https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA)
 
+## 🧩 How it loads
+
+This repo is the 11-file deploy loader. At startup it downloads the
+bot runtime (commands, utils, config, assets) from
+**Karl-tech665/PRIMACY-SPX-ULTRA-CORE**, caches it by commit, and
+falls back to the cached copy if GitHub is unreachable. If CORE is
+private, set `CORE_TOKEN` in your host's environment settings —
+never commit a token.
+
 ## 🔐 Session pair
 
 Deploy first, then open **your own deployed bot's pairing page** (the
@@ -71,6 +80,7 @@ with placeholders only — never commit real values):
 | `PREFIX` | Command prefix (default `.`) |
 | `PORT` | Web/pairing port (host usually sets it) |
 | `SESSION_DIR` | Session storage folder |
+| `CORE_TOKEN` | Only if CORE repo is private (host env only) |
 
 ## 🔄 Update & restart
 
