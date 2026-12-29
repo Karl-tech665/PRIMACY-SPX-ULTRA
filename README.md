@@ -105,6 +105,6 @@ with placeholders only — never commit real values):
 
 <div align="center">
 
-**⚜️ Powered by PRIME · Built by Karl ⚜️**
+**⚜️ Powered by Primacy · Built by Karl ⚜️**
 
 </div>
