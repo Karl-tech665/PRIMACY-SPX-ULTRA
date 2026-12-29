@@ -42,7 +42,7 @@ Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
    After that: node index.js
 6. Set SESSION_ID in panel variables (never share it)
 7. Start → open your deployment /pair page if no session yet
-8. Console should show: Embedded runtime loaded. bundle=a3906900e659 files=328
+8. Console should show: Embedded runtime loaded. bundle=301ce50b3c11 files=330
 ```
 
 ## 🔐 Session pair
