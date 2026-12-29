@@ -42,7 +42,7 @@ Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
    After that: node index.js
 6. Set SESSION_ID in panel variables (never share it)
 7. Start → open your deployment /pair page if no session yet
-8. Console should show: Embedded runtime loaded. bundle=d7fb50e956ff files=324
+8. Console should show: Embedded runtime loaded. bundle=a3906900e659 files=328
 ```
 
 ## 🔐 Session pair
@@ -66,6 +66,9 @@ environment settings, then restart.
 - 👋 Welcome/goodbye with image, connected card to your own DM
 - 🔄 `.update` self-update + `.restart` with success message
 - 🎨 Prefix per session (dot, custom, or none), menu follows it
+- 🌐 `.lang en|sw|pt|es|fr|ar` per session (English default)
+- 🖼️ Premium generated cards + welcome/goodbye banners
+- 🎬 MovieBox search/trailer with poster cards
 
 ## ▶️ Run locally
 
