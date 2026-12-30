@@ -31,7 +31,7 @@
 
 ## 🖥️ Panel (Pterodactyl / Botkeep)
 
-Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
+Small license-loader zip — no CORE repo, token or GitHub access needed. The encrypted runtime is fetched from the PRIMACY license server at startup and runs in memory; no source files are extracted.
 
 ```
 1. Download the PRIMACY-SPX-ULTRA zip
@@ -42,7 +42,7 @@ Self-contained zip — no CORE repo, token or GitHub access needed at runtime.
    After that: node index.js
 6. Set SESSION_ID in panel variables (never share it)
 7. Start → open your deployment /pair page if no session yet
-8. Console should show: Embedded runtime loaded. bundle=301ce50b3c11 files=330
+8. Console should show: [LICENSE] runtime loaded in memory. bundle=<id> fix=67 files=<n>
 ```
 
 ## 🔐 Session pair
