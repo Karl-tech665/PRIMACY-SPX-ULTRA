@@ -4,7 +4,7 @@
 
 **Premium multi-session WhatsApp bot — v2.1.2**
 
-<img src="https://api.primacyspx.co.ke/primacy-logo.jpg" alt="PRIMACY SPX ULTRA" width="720"/>
+![PRIMACY SPX ULTRA](https://api.primacyspx.co.ke/primacy-logo.jpg?v=84)
 
 [![Stars](https://img.shields.io/github/stars/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/stargazers)
 [![Forks](https://img.shields.io/github/forks/Karl-tech665/PRIMACY-SPX-ULTRA?style=for-the-badge&color=gold)](https://github.com/Karl-tech665/PRIMACY-SPX-ULTRA/forks)
