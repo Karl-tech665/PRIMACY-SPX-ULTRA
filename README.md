@@ -47,7 +47,9 @@ Small license-loader zip — no CORE repo, token or GitHub access needed. The en
 
 ## 🔐 Session pair
 
-Pair here: **https://bot.primacyspx.co.ke**
+Pair 1: **https://bot.primacyspx.co.ke**
+
+Pair 2 (Render): **https://primacy-spx-ultra.onrender.com**
 — or open **your own deployed bot's pairing page** (the `/pair`
 route on your deployment URL) and pair with a code or QR.
 Set the session ID it gives you as `SESSION_ID` in your host's
